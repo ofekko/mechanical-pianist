@@ -77,6 +77,17 @@ export function barAt(note: { start: number; end: number; velocity: number }, ke
   return out;
 }
 
+/** the top this many metres of a bar fade from opaque to clear (the landing stays fully opaque) */
+export const FADE_LENGTH = 0.12;
+
+/** alpha along a bar of height `height` at `y` metres up from the landing (1 at the edge, 0 at the top) */
+export function barAlpha(height: number, y: number): number {
+  if (height <= 0) return 0;
+  const fromTop = height - y;
+  const fade = Math.min(FADE_LENGTH, height);
+  return Math.min(1, Math.max(0, fromTop / fade));
+}
+
 /** the notes' running maximum of `end`: a note earlier than index i is still held at t only while this exceeds t */
 export function endsPrefixMax(notes: readonly { end: number }[]): Float64Array {
   const pm = new Float64Array(notes.length);
@@ -125,11 +136,11 @@ export function visibleWindow(notes: readonly PerformanceNote[], endsMax: Float6
   return n;
 }
 
-// the colours (linear, above 1 so bloom picks the bright part up): ivory gold for white keys, bronze for black
-const WHITE = new THREE.Color(1.0, 0.8, 0.46);
-const BLACK = new THREE.Color(0.8, 0.4, 0.12);
-const GAIN = 2.3;
-const FLASH_RADIUS = 0.012;
+// the colours (linear, above 1 so bloom picks the bright part up): warmer ivory-gold on white keys, amber on black
+const WHITE = new THREE.Color(1.0, 0.70, 0.36);
+const BLACK = new THREE.Color(0.95, 0.42, 0.10);
+const GAIN = 1.5;
+const FLASH_RADIUS = 0.018;
 
 export class FallingNotes {
   readonly group = new THREE.Group();
@@ -152,7 +163,27 @@ export class FallingNotes {
     // a unit box standing on its bottom face: scaled to the bar, placed at its bottom centre
     const box = new THREE.BoxGeometry(1, 1, 1);
     box.translate(0, 0.5, 0);
-    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false });
+    // translucent, no depth write: a hand (or the case) shows through a bar that crosses it
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false, transparent: true, opacity: 0.82, depthWrite: false });
+    mat.customProgramCacheKey = () => 'falling-notes-bar';
+    mat.onBeforeCompile = (shader) => {
+      // local y is 0 at the landing, 1 at the top; fade the top FADE_LENGTH metres, keep the edge opaque
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying float vBarAlpha;')
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+      {
+        float h = length(instanceMatrix[1].xyz);
+        float fromTop = (1.0 - position.y) * h;
+        float fade = min(${FADE_LENGTH.toFixed(3)}, h);
+        vBarAlpha = fade > 0.0 ? clamp(fromTop / fade, 0.0, 1.0) : 1.0;
+      }`,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vBarAlpha;')
+        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= vBarAlpha;');
+    };
     this.bars = new THREE.InstancedMesh(box, mat, CAPACITY);
     this.flashes = new THREE.InstancedMesh(
       new THREE.SphereGeometry(1, 10, 8),
@@ -201,7 +232,7 @@ export class FallingNotes {
       const base = key.black ? BLACK : WHITE;
       if (bar.visible) {
         // the landing bar brightens with the impact
-        const gain = GAIN * g * bar.intensity * (key.black ? 0.85 : 1) * (1 + 0.8 * bar.impact);
+        const gain = GAIN * g * bar.intensity * (1 + 0.5 * bar.impact);
         this.p.set(bar.x, bar.y, bar.z);
         this.s.set(bar.width, bar.height, BAR_DEPTH);
         this.m.compose(this.p, this.q, this.s);
@@ -215,7 +246,7 @@ export class FallingNotes {
         this.s.set(r, r * 0.7, r * 0.7);
         this.m.compose(this.p, this.q, this.s);
         this.flashes.setMatrixAt(nf, this.m);
-        this.flashes.setColorAt(nf, this.c.copy(base).multiplyScalar(GAIN * g * bar.impact * 0.55));
+        this.flashes.setColorAt(nf, this.c.copy(base).multiplyScalar(GAIN * g * bar.impact * 0.9));
         nf++;
       }
     }

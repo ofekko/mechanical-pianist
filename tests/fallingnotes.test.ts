@@ -5,7 +5,9 @@ import { keyTravel } from '../src/performance/KeyMechanics';
 import {
   BAR_CLEARANCE,
   BAR_DEPTH,
+  barAlpha,
   CAPACITY,
+  FADE_LENGTH,
   FALL_DISTANCE,
   FALL_SPEED,
   FALL_TIME,
@@ -134,6 +136,19 @@ describe('falling notes: a bar at time t', () => {
     }
   });
 
+  test('top fade: opaque at the landing, clear at the top, ramp over the last 0.12 m', () => {
+    expect(FADE_LENGTH).toBe(0.12);
+    const h = 0.4;
+    expect(barAlpha(h, 0)).toBe(1);
+    expect(barAlpha(h, h - FADE_LENGTH)).toBe(1);
+    expect(barAlpha(h, h - FADE_LENGTH / 2)).toBeCloseTo(0.5, 12);
+    expect(barAlpha(h, h)).toBe(0);
+    // a short bar still has an opaque landing
+    expect(barAlpha(0.05, 0)).toBe(1);
+    expect(barAlpha(0.05, 0.05)).toBe(0);
+    expect(barAlpha(0.05, 0.025)).toBeCloseTo(0.5, 12);
+  });
+
   test('a pure function of t: the same inputs give the same pose in any order (seek, scrub, step)', () => {
     const n = note({ start: 5, end: 6.5 });
     const ts = [4, 3.2, 5, 5.05, 6, 3, 6.4, 5.5];
@@ -231,6 +246,14 @@ describe('falling notes: scene object', () => {
       expect(m.receiveShadow).toBe(false);
       expect(m.frustumCulled).toBe(false);
     }
+  });
+
+  test('a bar is translucent and does not write depth, so a hand can show through it', () => {
+    const f = new FallingNotes();
+    const mat = (f.group.children[0] as unknown as { material: { transparent: boolean; opacity: number; depthWrite: boolean } }).material;
+    expect(mat.transparent).toBe(true);
+    expect(mat.opacity).toBe(0.82);
+    expect(mat.depthWrite).toBe(false);
   });
 });
 

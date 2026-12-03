@@ -1,0 +1,7 @@
+Designer glow tweaks (follow-up on 14c9ec2). Stills: software GL (SwiftShader), 960x540, ?demo=nocturne&settings=default&quality=medium&notes=1, piano open, cinematic.
+- glow-general.jpg: t=12.4, 6 bars, 0 flashes
+- glow-strike.jpg: t=13.4696 (note.start 13.4396 + 0.03 s, midi 76 E5, velocity ~0.51), 6 bars, 2 flashes
+Pixel inspection was done on the lossless PNGs before JPEG:
+  exact 255,255,255: 0 in both
+  RGB>=250,250,250: 0 in both
+  brightest bar-region samples stay warm gold, e.g. (255,233,188) and (218,179,118), never (255,255,255)
