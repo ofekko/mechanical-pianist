@@ -91,6 +91,8 @@ button.seg.on { background: rgba(236, 228, 216, 0.12); color: var(--ink); }
 #stage.free-cam { touch-action: none; cursor: grab; }
 #stage.free-cam:active { cursor: grabbing; }
 @media (pointer: coarse) { button.seg.free-btn, button.seg.free-reset { min-height: 44px; min-width: 44px; } }
+/* keep Reset's place in the row when it is idle, so Free does not jump (FC-BUG-001) */
+button.seg.free-reset.is-reserved { visibility: hidden; pointer-events: none; }
 select { background: rgba(0, 0, 0, 0.25); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; font-size: 12px; color: var(--ink-dim); }
 select option { background: var(--panel); color: var(--ink); }
 input.vol { width: 72px; accent-color: var(--accent); }

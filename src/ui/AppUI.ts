@@ -305,7 +305,10 @@ export class AppUI {
     const free = a.camView === 'free';
     this.freeBtn.classList.toggle('on', free);
     this.freeBtn.setAttribute('aria-pressed', String(free));
-    this.resetBtn.hidden = !free;
+    // reserve Reset's place (visibility, not display) so Free stays put; a second tap on the same spot exits
+    this.resetBtn.classList.toggle('is-reserved', !free);
+    this.resetBtn.setAttribute('aria-hidden', String(!free));
+    this.resetBtn.tabIndex = free ? 0 : -1;
     for (const b of this.stepBtns) b.disabled = free;
     const name = a.shotName();
     if (this.shotLabel.textContent !== name) {
