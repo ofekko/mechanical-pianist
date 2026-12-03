@@ -16,6 +16,12 @@ import { ROOMS, type RoomId } from '../audio/AudioEngine';
 import { DEFAULT_SOUND } from '../app/settings';
 import { STYLES } from '../presentation/VisualStyles';
 
+/** the free camera's hint on first entry (Designer, addendum A6) */
+export const FREE_HINT = {
+  desktop: 'Free camera · Drag to look, WASD to fly, R to reset, F to exit',
+  touch: 'Free camera · Drag to look, pinch to move, two fingers to pan',
+};
+
 const ICON = {
   play: '<path d="M8 5.5v13l11-6.5z"/>',
   pause: '<path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/>',
@@ -55,6 +61,11 @@ export class AppUI {
   private filmState: { f: number; text: string } | null = null;
   private paintFilm: (() => void) | null = null;
   private autoBtn!: HTMLButtonElement;
+  private freeBtn!: HTMLButtonElement;
+  private resetBtn!: HTMLButtonElement;
+  private stepBtns: HTMLButtonElement[] = [];
+  /** the free camera's hint has been shown this visit */
+  private freeHinted = false;
   private shotLabel!: HTMLSpanElement;
   private openBtn!: HTMLButtonElement;
   private volBtn!: HTMLButtonElement;
@@ -108,7 +119,21 @@ export class AppUI {
     this.shotLabel = el('span', 'shot-name');
     const picker = el('div', 'shot');
     picker.append(prev, this.shotLabel, next);
-    cams.append(this.autoBtn, picker);
+    this.stepBtns = [prev, next];
+    // the viewer's own camera, and (while it is on) back to where it started
+    this.freeBtn = el('button', 'seg free-btn', 'Free');
+    this.freeBtn.title = 'Free camera (5 or F): fly it yourself; F or Esc goes back';
+    this.freeBtn.onclick = (e) => {
+      e.stopPropagation();
+      this.app.toggleFree();
+    };
+    this.resetBtn = el('button', 'seg free-reset', 'Reset');
+    this.resetBtn.title = 'Free camera back to where it started (R)';
+    this.resetBtn.onclick = (e) => {
+      e.stopPropagation();
+      this.app.resetFree();
+    };
+    cams.append(this.autoBtn, picker, this.freeBtn, this.resetBtn);
     this.openBtn = el('button', 'pill open-btn');
     this.openBtn.onclick = (e) => {
       e.stopPropagation();
@@ -209,6 +234,11 @@ export class AppUI {
     this.bindKeys();
     this.bindIdle();
     this.app.on((what) => this.onApp(what));
+    this.app.freeInput.onInput = () => {
+      // the hint goes once the camera is being driven
+      if (this.toastEl.textContent === FREE_HINT.desktop || this.toastEl.textContent === FREE_HINT.touch) this.toast('');
+    };
+    if (this.app.camView === 'free') this.freeHint();
     this.sync();
     this.renderTitle();
   }
@@ -233,6 +263,7 @@ export class AppUI {
     }
     if (what === 'loading') this.renderTitle();
     if (what === 'live') this.livePanel?.sync();
+    if (what === 'view' && this.app.camView === 'free') this.freeHint();
     // the Camera tab says what the camera is doing
     if (what === 'view' && this.drawer.classList.contains('open') && this.tab === 'camera') this.renderDrawer();
     this.library.refresh(what);
@@ -244,6 +275,14 @@ export class AppUI {
       if (s === 'samples') this.toast('');
     }
     this.sync();
+  }
+
+  /** the free camera's controls, once a visit, on the first entry */
+  private freeHint() {
+    if (this.freeHinted) return;
+    this.freeHinted = true;
+    const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+    this.toast(touch ? FREE_HINT.touch : FREE_HINT.desktop, 4000);
   }
 
   sync() {
@@ -262,6 +301,11 @@ export class AppUI {
     const auto = a.camView === 'cinematic';
     this.autoBtn.classList.toggle('on', auto);
     this.autoBtn.setAttribute('aria-pressed', String(auto));
+    const free = a.camView === 'free';
+    this.freeBtn.classList.toggle('on', free);
+    this.freeBtn.setAttribute('aria-pressed', String(free));
+    this.resetBtn.hidden = !free;
+    for (const b of this.stepBtns) b.disabled = free;
     const name = a.shotName();
     if (this.shotLabel.textContent !== name) {
       this.shotLabel.textContent = name;
@@ -462,6 +506,8 @@ export class AppUI {
         if (document.querySelector('.modal-back')) document.querySelector('.modal-back')!.remove();
         else if (this.library.isOpen) this.library.close();
         else if (this.drawer.classList.contains('open')) this.toggleDrawer(false);
+        else if (a.camView === 'free') a.toggleFree();
+        this.sync();
         return;
       }
       if (e.key === 'o' || e.key === 'O') {
@@ -469,6 +515,29 @@ export class AppUI {
         return;
       }
       if (this.library.isOpen) return; // the library takes the keyboard while it is open
+      // the free camera's keys come first (by physical key, any layout): A, D and S fly instead of their shortcuts
+      if (a.camView === 'free') {
+        const act = a.freeInput.keyDown(e.code, e.shiftKey);
+        if (act) {
+          e.preventDefault();
+          if (act === 'reset') a.resetFree();
+          else if (act === 'exit') a.toggleFree();
+          else if (act === 'narrow' || act === 'widen') {
+            a.freeCam.zoom(act === 'narrow' ? -1 : 1, a.view.camera.aspect);
+            a.invalidate();
+          }
+          if (act !== 'fly' && act !== 'shift') {
+            this.wake();
+            this.sync();
+          }
+          return;
+        }
+      } else if (e.code === 'KeyF' || e.code === 'Digit5' || e.code === 'Numpad5') {
+        a.toggleFree();
+        this.wake();
+        this.sync();
+        return;
+      }
       switch (e.key) {
         case ' ':
           e.preventDefault();
@@ -489,6 +558,9 @@ export class AppUI {
           break;
         case 'End':
           a.seek(a.duration);
+          break;
+        case '5':
+          // the free camera's own key while it is on: stays on
           break;
         case '1':
           a.setCamera('cinematic');
@@ -946,6 +1018,8 @@ export class AppUI {
       body.appendChild(
         el('p', 'note', `Cinematic cuts between designed camera moves at phrase points. Now: shot ${sh.index + 1} of ${sh.count}, “${escapeHtml(sh.name)}”. The arrows on the bar hold one shot instead (, and .), following the hands gently; Open piano adds the shots inside it.`),
       );
+    } else if (a.piece && a.camView === 'free') {
+      body.appendChild(el('p', 'note', 'Free camera: drag to look, right-drag or Shift-drag to pan, the wheel to move in and out, W A S D to fly, Q / E down and up (Shift faster), - / = the lens, R to reset, F or Esc to go back. The framing and drama settings do not apply to it.'));
     } else if (a.piece) {
       body.appendChild(el('p', 'note', `Holding “${escapeHtml(a.shotName())}”, following the hands gently. Cinematic on the bar (1) hands the camera back to the director.`));
     }

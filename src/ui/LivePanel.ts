@@ -12,12 +12,16 @@ import { el, svg } from './dom';
 export const KEYS_ICON =
   '<rect x="3" y="6" width="18" height="12" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8.2 6v12M12 6v12M15.8 6v12" stroke="currentColor" stroke-width="1.3"/><path d="M6.6 6h2.4v6.6H6.6zM10.8 6h2.4v6.6h-2.4zM14.9 6h2.4v6.6h-2.4z"/>';
 
-const CAMS: [CameraMode, string][] = [
+/** the cameras while playing live (no free camera live in v1: there the keyboard is the piano) */
+export const CAMS: [CameraMode, string][] = [
   ['cinematic', 'Cinematic'],
   ['follow', 'Follow'],
   ['overhead', 'Overhead'],
   ['macro', 'Macro'],
 ];
+
+/** the camera keys while playing live (physical keys) */
+export const LIVE_CAMERA_KEYS: Record<string, CameraMode | undefined> = { Digit1: 'cinematic', Digit2: 'follow', Digit3: 'overhead', Digit4: 'macro' };
 
 const LOUDNESS = ['pp', 'p', 'mp', 'mf', 'f', 'ff'];
 
@@ -72,7 +76,7 @@ export class LivePanel {
       return true;
     }
     if (live.input.key(e, true)) return true;
-    const cam = { Digit1: 'cinematic', Digit2: 'follow', Digit3: 'overhead', Digit4: 'macro' }[e.code] as CameraMode | undefined;
+    const cam = LIVE_CAMERA_KEYS[e.code];
     if (cam) {
       this.app.setCamera(cam);
       this.sync();

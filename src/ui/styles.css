@@ -87,6 +87,10 @@ button.icon.step { width: 28px; height: 30px; border-radius: 7px; flex: none; }
 button.seg { border: 0; background: transparent; color: var(--ink-dim); padding: 6px 11px; border-radius: 7px; font-size: 12px; letter-spacing: 0.02em; }
 button.seg:hover { color: var(--ink); }
 button.seg.on { background: rgba(236, 228, 216, 0.12); color: var(--ink); }
+/* the free camera: the canvas takes every touch and drag (no page scroll or zoom), and the lens buttons are full-size targets on touch */
+#stage.free-cam { touch-action: none; cursor: grab; }
+#stage.free-cam:active { cursor: grabbing; }
+@media (pointer: coarse) { button.seg.free-btn, button.seg.free-reset { min-height: 44px; min-width: 44px; } }
 select { background: rgba(0, 0, 0, 0.25); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; font-size: 12px; color: var(--ink-dim); }
 select option { background: var(--panel); color: var(--ink); }
 input.vol { width: 72px; accent-color: var(--accent); }

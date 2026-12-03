@@ -11,6 +11,8 @@ import { STYLES, styleSettings } from '../presentation/VisualStyles';
 import { PerformanceTimeline, type FrameState } from '../performance/PerformanceTimeline';
 import { CinematicCamera, DEFAULT_FRAMING, sameView, type CameraMode, type CameraState, type CameraView, type Framing } from '../presentation/CinematicCamera';
 import { DebugOverlay } from '../presentation/DebugOverlay';
+import { FreeCamera } from '../presentation/FreeCamera';
+import { FreeCamInput } from '../ui/FreeCamInput';
 import { DEFAULT_LIGHTS, type LightSettings } from '../presentation/Environment';
 import { DEFAULT_LOOK, SceneRenderer, shutterTime } from '../presentation/SceneRenderer';
 import type { Quality } from '../presentation/PostPipeline';
@@ -77,6 +79,13 @@ export class App {
   private resumeAfterScrub = false;
   /** what the camera shows: 'cinematic' (the director's edit), a continuous camera, or a shot held from the bar's arrows */
   camView: CameraView = 'cinematic';
+  /** the viewer's own camera ('free' view): its pose, and the mouse, touch and keys that fly it */
+  readonly freeCam = new FreeCamera();
+  readonly freeInput = new FreeCamInput();
+  /** the view the free camera was entered from (F goes back to it) */
+  private freeFrom: CameraView = 'cinematic';
+  /** during a video export in free mode: the pose it renders from, fixed at the start */
+  private exportCam: CameraState | null = null;
   framing: Framing = { ...DEFAULT_FRAMING };
   lights: LightSettings = { ...DEFAULT_LIGHTS };
   private lastWall = 0;
@@ -173,6 +182,8 @@ export class App {
     this.view.setQuality(q);
     this.resize();
     window.addEventListener('resize', () => this.resize());
+    this.freeInput.attach(this.canvas);
+    this.freeInput.onWake = () => this.invalidate();
     onProgress?.(0.05, 'Building the instrument');
     await this.view.load(import.meta.env.BASE_URL, (f) => onProgress?.(0.05 + f * 0.6, 'Building the instrument'));
     this.debug = new DebugOverlay(this.uiRoot);
@@ -189,6 +200,7 @@ export class App {
     if (held) this.camView = { shot: held, hand: this.params.get('hand') === 'L' ? 'L' : 'R' };
     const t = parseFloat(this.params.get('t') ?? '');
     if (!Number.isNaN(t)) this.t = t;
+    if ((mode as string) === 'free') this.setCamera('free');
     if (this.params.get('debug') === '1') this.setDebug(true);
     this.ready = true;
     (window as unknown as { __ready: boolean }).__ready = true;
@@ -231,6 +243,9 @@ export class App {
       fit: this.view.canvas.style.objectFit,
     };
     this.exporting = true;
+    // the free camera holds the pose it had as the export began; input waits until it is over
+    this.exportCam = this.camView === 'free' ? this.freeCam.state() : null;
+    this.freeInput.active = false;
     this.speed = 1;
     this.autoQuality = false;
     if (before.debug) this.setDebug(false);
@@ -241,6 +256,10 @@ export class App {
     this.view.canvas.style.objectFit = 'contain';
     return () => {
       this.exporting = false;
+      this.exportCam = null;
+      this.freeInput.releaseAll();
+      this.freeInput.consume();
+      this.freeInput.active = this.camView === 'free';
       this.view.canvas.style.objectFit = before.fit;
       this.view.renderer.setPixelRatio(before.pixelRatio);
       this.view.look.letterboxOn = before.letterbox;
@@ -520,14 +539,37 @@ export class App {
   /** show a camera view: a clean cut, as the director's own cuts are (a glide between distant framings could pass through the case) */
   setCamera(v: CameraView) {
     if (sameView(v, this.camView) || !this.piece) return;
+    if (v === 'free') {
+      // not while playing live in v1 (live has its own camera path, and the keyboard is the piano)
+      if (this.live) return;
+      // the free camera takes over from exactly what is on screen: the old view's full camera state
+      this.freeCam.enter(this.cameraAt(this.viewTime()));
+      this.freeFrom = this.camView;
+    }
     this.camView = v;
+    const free = v === 'free';
+    this.freeInput.active = free;
+    this.freeInput.releaseAll();
+    this.canvas.classList.toggle('free-cam', free);
     this.invalidate();
     this.emit('view');
   }
 
-  /** hold the next (or previous) shot along the cycle, from whatever is on screen now */
+  /** the free camera in or out (out: back to the view it was entered from) */
+  toggleFree() {
+    this.setCamera(this.camView === 'free' ? this.freeFrom : 'free');
+  }
+
+  /** the free camera back to the pose it was entered from */
+  resetFree() {
+    if (this.camView !== 'free') return;
+    this.freeCam.reset();
+    this.invalidate();
+  }
+
+  /** hold the next (or previous) shot along the cycle, from whatever is on screen now (the free camera has no cycle) */
   stepShot(dir: 1 | -1) {
-    if (!this.piece) return;
+    if (!this.piece || this.camView === 'free') return;
     this.setCamera(this.piece.camera.step(this.camView, this.viewTime(), dir));
   }
 
@@ -549,7 +591,10 @@ export class App {
     this.piece?.camera.setOpen(open);
     this.live?.camera.setOpen(open);
     // a shot held inside the piano moves to the nearest one outside once it closes
-    if (!open && this.piece) this.camView = this.piece.camera.whenClosed(this.camView);
+    if (!open && this.piece) {
+      this.camView = this.piece.camera.whenClosed(this.camView);
+      this.freeFrom = this.piece.camera.whenClosed(this.freeFrom);
+    }
     this.settingsChanged();
     this.invalidate();
     this.emit('view');
@@ -562,6 +607,8 @@ export class App {
   }
 
   cameraAt(t: number): CameraState {
+    // the free camera is the viewer's: the same at every t (so a paused frame, a seek and an export all show its pose)
+    if (this.camView === 'free') return this.exportCam ?? this.freeCam.state();
     const camera = this.live ? this.live.camera : this.piece!.camera;
     return camera.evaluate(this.camView, t, this.framing, this.view.camera.aspect);
   }
@@ -577,7 +624,9 @@ export class App {
     if (open > 0 && this.view.post.quality !== 'low') {
       const t0 = Math.max(0, t - open);
       const cut = this.camView === 'cinematic' && this.piece.camera.director.shotAt(t).start > t0;
-      this.view.setPrevious(this.piece.timeline.evaluate(t0), cut ? cam : this.cameraAt(t0));
+      // the free camera's previous pose is the one committed a frame ago (none during an export: it holds still)
+      const before = this.camView === 'free' ? (this.exportCam ?? this.freeCam.previous()) : cut ? cam : this.cameraAt(t0);
+      this.view.setPrevious(this.piece.timeline.evaluate(t0), before);
     }
     const frame = this.piece.timeline.evaluate(t);
     this.frame = frame;
@@ -605,6 +654,8 @@ export class App {
     if (this.playing) this.pause();
     this.liveFrom = { t: this.t };
     if (this.debug?.visible) this.setDebug(false);
+    // no free camera live in v1: back to the view it was entered from
+    if (this.camView === 'free') this.setCamera(this.freeFrom);
     this.live = new LiveSession(this.audio, this.liveSettings);
     this.live.camera.setOpen(this.view.look.openPiano);
     this.live.onChange = () => this.emit('live');
@@ -661,6 +712,9 @@ export class App {
     if (dt > 0) this.frameDt += (dt - this.frameDt) * 0.1;
     this.fpsAcc.n++;
     this.fpsAcc.t += dt;
+    // the free camera flies by wall-clock time, playing or paused: advanced once here, only read elsewhere
+    const free = this.camView === 'free' && !this.live;
+    if (free) this.freeCam.update(dt, this.freeInput.consume());
     if (this.fpsAcc.t > 0.5) {
       this.fps = this.fpsAcc.n / this.fpsAcc.t;
       this.fpsAcc = { n: 0, t: 0 };
@@ -690,7 +744,7 @@ export class App {
       }
       this.renderNow();
       this.emit('time');
-    } else if (this.dirty) this.renderNow();
+    } else if (this.dirty || free) this.renderNow(); // paused in free mode: every frame
   };
 
   invalidate() {
