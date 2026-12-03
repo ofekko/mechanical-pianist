@@ -24,6 +24,7 @@ export const FREE_HINT = {
 };
 
 const ICON = {
+  notes: '<rect x="4" y="3" width="3.4" height="9" rx="1"/><rect x="10.3" y="8" width="3.4" height="7" rx="1"/><rect x="16.6" y="4" width="3.4" height="5" rx="1"/><path d="M3 19h18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
   play: '<path d="M8 5.5v13l11-6.5z"/>',
   pause: '<path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/>',
   restart: '<path d="M6 6h2v12H6zM9.5 12l8.5 6V6z"/>',
@@ -64,6 +65,9 @@ export class AppUI {
   private autoBtn!: HTMLButtonElement;
   private freeBtn!: HTMLButtonElement;
   private resetBtn!: HTMLButtonElement;
+  private notesBtn!: HTMLButtonElement;
+  /** the falling notes' hint has been shown this visit */
+  private notesHinted = false;
   private stepBtns: HTMLButtonElement[] = [];
   /** the free camera's hint has been shown this visit */
   private freeHinted = false;
@@ -140,7 +144,15 @@ export class AppUI {
       e.stopPropagation();
       this.app.setOpen(!this.app.view.look.openPiano);
     };
-    mid.append(cams, this.openBtn);
+    // falling notes: glowing bars that land on the keys as the hammers strike (N)
+    this.notesBtn = el('button', 'pill notes-btn', `${svg(ICON.notes, 17)}<span>Notes</span>`);
+    this.notesBtn.title = 'Falling notes (N)';
+    this.notesBtn.setAttribute('aria-pressed', 'false');
+    this.notesBtn.onclick = (e) => {
+      e.stopPropagation();
+      this.toggleNotes();
+    };
+    mid.append(cams, this.openBtn, this.notesBtn);
     const right = el('div', 'group right');
     this.speedSel = el('select', 'speed');
     this.speedSel.title = 'Playback speed ([ and ])';
@@ -278,6 +290,19 @@ export class AppUI {
     this.sync();
   }
 
+  /** falling notes on or off; the first time on, a hint (not while a video is being exported) */
+  private toggleNotes() {
+    const a = this.app;
+    if (a.exporting) return;
+    a.setNotes(!a.notesOn);
+    if (a.notesOn && !this.notesHinted) {
+      this.notesHinted = true;
+      const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+      this.toast(touch ? 'Falling notes · they land as the hammers strike' : 'Falling notes · they land as the hammers strike · N to hide', 4000);
+    }
+    this.sync();
+  }
+
   /** the free camera's controls, once a visit, on the first entry */
   private freeHint() {
     if (this.freeHinted) return;
@@ -306,6 +331,8 @@ export class AppUI {
     this.freeBtn.classList.toggle('on', free);
     this.freeBtn.setAttribute('aria-pressed', String(free));
     // reserve Reset's place (visibility, not display) so Free stays put; a second tap on the same spot exits
+    this.notesBtn.classList.toggle('on', a.notesOn);
+    this.notesBtn.setAttribute('aria-pressed', String(a.notesOn));
     this.resetBtn.classList.toggle('is-reserved', !free);
     this.resetBtn.setAttribute('aria-hidden', String(!free));
     this.resetBtn.tabIndex = free ? 0 : -1;
@@ -550,6 +577,12 @@ export class AppUI {
         a.toggleFree();
         this.wake();
         this.sync();
+        return;
+      }
+      // falling notes, by physical key (any layout); a held key does not flicker; not under a dialog or during an export
+      if (e.code === 'KeyN') {
+        e.preventDefault();
+        if (!e.repeat && !a.exporting && !document.querySelector('.modal-back')) this.toggleNotes();
         return;
       }
       switch (e.key) {

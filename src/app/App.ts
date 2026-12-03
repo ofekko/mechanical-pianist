@@ -12,6 +12,7 @@ import { PerformanceTimeline, type FrameState } from '../performance/Performance
 import { CinematicCamera, DEFAULT_FRAMING, sameView, type CameraMode, type CameraState, type CameraView, type Framing } from '../presentation/CinematicCamera';
 import { DebugOverlay } from '../presentation/DebugOverlay';
 import { FreeCamera } from '../presentation/FreeCamera';
+import { FallingNotes, resolveNotesPref, saveNotesPref } from '../presentation/FallingNotes';
 import { FreeCamInput } from '../ui/FreeCamInput';
 import { DEFAULT_LIGHTS, type LightSettings } from '../presentation/Environment';
 import { DEFAULT_LOOK, SceneRenderer, shutterTime } from '../presentation/SceneRenderer';
@@ -57,6 +58,15 @@ export interface UserFile {
 type Listener = (what: string) => void;
 
 export const FRAME_STEP = 1 / 30;
+
+/** this browser's storage, when there is any */
+function storage(): Storage | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
 export const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5];
 
 export class App {
@@ -82,6 +92,9 @@ export class App {
   /** the viewer's own camera ('free' view): its pose, and the mouse, touch and keys that fly it */
   readonly freeCam = new FreeCamera();
   readonly freeInput = new FreeCamInput();
+  /** falling notes: the bars that land on the keys as the hammers strike (off by default; N, the Notes button, ?notes=) */
+  readonly fallingNotes = new FallingNotes();
+  notesOn = false;
   /** the view the free camera was entered from (F goes back to it) */
   private freeFrom: CameraView = 'cinematic';
   /** during a video export in free mode: the pose it renders from, fixed at the start */
@@ -104,6 +117,7 @@ export class App {
     this.view.onRelit = () => {
       if (!this.playing) this.renderNow();
     };
+    this.notesOn = resolveNotesPref(this.params, storage());
     this.audio = new AudioEngine(import.meta.env.BASE_URL);
     this.audio.onStatus = () => this.emit('audio');
     // the viewer's own settings from last time (ignored with ?settings=default, for tools)
@@ -188,6 +202,9 @@ export class App {
     await this.view.load(import.meta.env.BASE_URL, (f) => onProgress?.(0.05 + f * 0.6, 'Building the instrument'));
     this.debug = new DebugOverlay(this.uiRoot);
     this.view.scene.add(this.debug.group);
+    // the notes' own pass-through: drawn in the scene (depth-tested, any camera), left out of the depth/motion prepass
+    this.view.scene.add(this.fallingNotes.group);
+    this.view.post.prepassHidden.push(this.fallingNotes.group);
     this.view.setLights(this.lights);
     onProgress?.(0.7, 'Interpreting the score');
     await this.loadPrebuilt();
@@ -563,6 +580,15 @@ export class App {
     this.emit('view');
   }
 
+  /** falling notes on or off (remembered); not while a video is being exported */
+  setNotes(on: boolean) {
+    if (this.exporting || on === this.notesOn) return;
+    this.notesOn = on;
+    saveNotesPref(on, storage());
+    this.invalidate();
+    this.emit('view');
+  }
+
   /** the free camera in or out (out: back to the view it was entered from) */
   toggleFree() {
     this.setCamera(this.camView === 'free' ? this.freeFrom : 'free');
@@ -639,6 +665,8 @@ export class App {
     const frame = this.piece.timeline.evaluate(t);
     this.frame = frame;
     this.view.update(frame);
+    // the same t as the picture: a pure function of it, so a paused or exported frame is exact
+    this.fallingNotes.sync(t, this.piece.perf.notes, frame.keys, this.notesOn, this.view.look.glow);
     this.view.camera.position.copy(cam.position);
     this.view.camera.lookAt(cam.target);
     this.view.camera.updateMatrixWorld();
@@ -695,6 +723,7 @@ export class App {
     const frame = L.performer.evaluate(t);
     this.frame = frame;
     this.view.update(frame);
+    this.fallingNotes.group.visible = false; // no score to fall from while playing live (v1)
     this.view.camera.position.copy(cam.position);
     this.view.camera.lookAt(cam.target);
     this.view.camera.updateMatrixWorld();

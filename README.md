@@ -33,7 +33,7 @@ To use a different SoundFont 2 piano, run `python tools/sf2-to-samples.py <file.
 
 Choose a piece from the **Library** (the button in the control bar, the title, or `O`). To perform your own `.mid` file, use **Open a MIDI file** there or drop the file anywhere on the window. Files with several parts ask which tracks to perform, with piano parts preselected. Your files are kept under "Your files" in this browser (IndexedDB), along with the parts you chose.
 
-URL options for development: `?demo=<library id>` (for example `nocturne-op9-2`, `raindrop` or `nocturne`; see `src/app/library.ts`), `?t=12.5` (start time), `?camera=cinematic|follow|overhead|macro|free`, `?shot=<shot id>` (hold one of the director's shots, `&hand=L` to favour the left hand), `?settings=default` (ignore saved settings), `?quality=high|medium|low`, `?debug=1`, `?play=1`, `?ui=0` (no interface, for stills).
+URL options for development: `?demo=<library id>` (for example `nocturne-op9-2`, `raindrop` or `nocturne`; see `src/app/library.ts`), `?t=12.5` (start time), `?camera=cinematic|follow|overhead|macro|free`, `?notes=1|0` (falling notes on or off), `?shot=<shot id>` (hold one of the director's shots, `&hand=L` to favour the left hand), `?settings=default` (ignore saved settings), `?quality=high|medium|low`, `?debug=1`, `?play=1`, `?ui=0` (no interface, for stills).
 
 ### Publishing on GitHub Pages
 
@@ -45,7 +45,7 @@ The repository carries only music that can be shared freely. To build a version 
 
 ### Exporting a film
 
-⚙ → **Export** renders the performance as an MP4: choose its shape (16:9, 2.39:1 scope, 1.85:1, 4:3, 1:1, 4:5 or 9:16 vertical), its size (1080p, 1440p or 4K on the long side), 24, 30 or 60 fps, and the whole piece or from the playhead. Every frame is drawn offline at its exact time at high quality, so a slower computer only takes longer, never drops a frame; the piano is rendered offline too (`AudioEngine.renderOffline`), with the same room, pedal halo and key noises. Both are encoded in the browser with WebCodecs (H.264 at a generous bitrate; AAC, or Opus where the browser has no AAC encoder) and muxed with `mp4-muxer` into a file streamed out as it is written (`app/VideoExport.ts`). The camera, style and look are the current ones (in free camera, the film is shot from the free camera's pose as the export starts, held still: the free camera is not animated); the interface is HTML over the canvas, so it never appears in the film, and the letterbox bars are left off because the frame itself has the chosen shape. In the published artifact the page offers the file through its `downloads` capability (the viewer confirms the save); elsewhere it is an ordinary download. `tools/render-video.cjs` renders a stretch to video from the command line instead (silent).
+⚙ → **Export** renders the performance as an MP4: choose its shape (16:9, 2.39:1 scope, 1.85:1, 4:3, 1:1, 4:5 or 9:16 vertical), its size (1080p, 1440p or 4K on the long side), 24, 30 or 60 fps, and the whole piece or from the playhead. Every frame is drawn offline at its exact time at high quality, so a slower computer only takes longer, never drops a frame; the piano is rendered offline too (`AudioEngine.renderOffline`), with the same room, pedal halo and key noises. Both are encoded in the browser with WebCodecs (H.264 at a generous bitrate; AAC, or Opus where the browser has no AAC encoder) and muxed with `mp4-muxer` into a file streamed out as it is written (`app/VideoExport.ts`). The camera, style and look are the current ones (in free camera, the film is shot from the free camera's pose as the export starts, held still: the free camera is not animated; falling notes are in the film when they are on, and the toggle does nothing during an export); the interface is HTML over the canvas, so it never appears in the film, and the letterbox bars are left off because the frame itself has the chosen shape. In the published artifact the page offers the file through its `downloads` capability (the viewer confirms the save); elsewhere it is an ordinary download. `tools/render-video.cjs` renders a stretch to video from the command line instead (silent).
 
 ### Open the piano
 
@@ -141,6 +141,7 @@ How it works (`src/live/`). A piece is planned ahead in one go; live playing is 
 | Kinematics overlay | D |
 | Play live (your MIDI keyboard, or the computer keyboard) | K, or Play live; then A–' and W–P as a piano, Z / X octave, C / V loudness, Space the pedal, 1–4 cameras, Esc to leave |
 | Open / close the piano (upper panel off: hammers, dampers, strings) | I, or Open piano on the bar |
+| Falling notes on / off | N, or Notes on the bar |
 
 ## The library
 
@@ -244,6 +245,8 @@ The robot's dimensions live in `src/core/hand_spec.json`, read by the Blender bu
 
   * **Free** (5 or F, or Free on the bar) hands the camera to the viewer, starting from exactly the shot on screen. Drag to look (1:1, pitch stops at ±89°); right-drag or Shift-drag to pan; the wheel moves in and out in 8 cm notches; W A S D fly, Q / E down and up, Shift three times faster (0.6 m/s eased in and out over about 0.1 s, the same at any frame rate); - / = narrow and widen the lens (15°–75°); R or Reset returns to where it started; F, Esc or 1–4 leave. On a touch screen: one finger looks, a pinch moves in and out, two fingers pan. Keys are matched by their place on the keyboard, so any layout works, and the free camera's keys take over A, D and S (drawer, kinematics, style) while it is on. It stays inside the room but can fly into the piano. The performance, the sound and the transport carry on as usual, paused or playing. It is not available while playing live yet. It is state driven by the viewer (`FreeCamera.ts`, `ui/FreeCamInput.ts`), advanced once per displayed frame and outside the performance's evaluation, so every other camera stays a pure function of *t*.
 
+  **Falling notes** (N, or Notes on the bar; `?notes=1` / `?notes=0`; off by default, and remembered) draw a glowing bar for every note, falling from above the keyboard and landing on the front edge of its key exactly as the hammer strikes (the note's onset, not the fingertip's contact). A bar's length is the note's notated length (0.4 m of bar per second, falling 0.8 m in the 2 s before the strike), warm ivory gold on white keys and bronze on black, brighter for louder notes, with a short flash at the landing. They are ordinary objects in the room, so every camera sees them (the free camera and the view inside the piano too) and hands and the case hide them naturally. Each bar is a pure function of the performance time and of the key's current dip, so pausing, seeking, stepping and speed changes show exactly the right picture at once. They are not drawn while playing live yet.
+
   Camera drama adds slow push-ins at phrase peaks, rack focus between the hands and longer lenses to the continuous views. Stepping between held shots cuts, as the director does.
 * **`ShotDirector`** edits the piece like a concert film.
   * **Cutting:** every onset is a candidate cut, scored for attack strength, a breath before it, a bar line and a new bass note. A cut in the middle of a fast run is penalised. Dynamic programming chooses cuts that aim for shots of 6–9 s in calm passages and 3–5 s as the music builds. Each cut falls 50 ms before an attack, so the new shot sees it land.
@@ -335,7 +338,7 @@ src/
   interpretation/  MidiEngine, HandAssignment, Fingering, Patterns, Conventions, PerformancePlanner, demoPiece
   performance/     MotionPlanner, HandIK, HandPoser, KeyMechanics, ActionMechanics, StringMechanics, Pedals, PerformanceTimeline
   presentation/    SceneRenderer, PianoModel, PianoInterior, ActionLayout, HandRig, Environment, materials, PostPipeline,
-                   CinematicCamera, FreeCamera, DebugOverlay, shaderPatch
+                   CinematicCamera, FreeCamera, FallingNotes, DebugOverlay, shaderPatch
   audio/           AudioEngine, synthPiano
   ui/              AppUI, FreeCamInput, LibrarySheet, LivePanel, dom helpers, styles
   live/            LivePlanner (a window of live playing), LivePerformer (windows on a grid, joined), LiveCamera,
