@@ -12,6 +12,8 @@ import { drift } from '../core/random';
 export const FLOOR_Y = -0.72;
 // tall and high in the wall, so the sun through it falls on the keys and the shafts cross the air above them
 export const WINDOW = { x: -2.0, y: 1.38, z: 0.55, w: 1.1, h: 1.6 };
+/** the room the walls enclose (metres): the back wall, the window wall, the floor, 4 m up; the floor runs on toward the viewer */
+export const ROOM = { minX: WINDOW.x, maxX: 3.0, minY: FLOOR_Y, maxY: FLOOR_Y + 4, minZ: -0.7, maxZ: 2.5 };
 /** the window's glazing bars (old, heavy mullions: they cut the sunlight into separate blades) */
 export const WINDOW_BARS = { vertical: [WINDOW.z - 0.19, WINDOW.z + 0.19], horizontal: [WINDOW.y + 0.27, WINDOW.y - 0.27], half: 0.035 };
 

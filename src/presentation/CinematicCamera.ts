@@ -33,8 +33,10 @@ export interface HeldShot {
   hand: Hand;
 }
 
-/** what the camera shows: the director's edit, a continuous camera, or a held shot */
-export type CameraView = CameraMode | HeldShot;
+/** what the camera shows: the director's edit, a continuous camera, a held shot, or the viewer's own free camera (FreeCamera.ts, driven by the app) */
+export type CameraView = CameraMode | HeldShot | 'free';
+
+export const FREE_NAME = 'Free camera';
 
 /** an entry in the shot cycle: a continuous camera (its mode) or a designed shot ("shot:" + its id) */
 export interface ShotEntry {
@@ -339,6 +341,7 @@ export class CinematicCamera {
   /** the name of what is on screen at t, for the bar */
   nameOf(view: CameraView, t: number): string {
     if (view === 'cinematic') return this.director.shotAt(t).name;
+    if (view === 'free') return FREE_NAME;
     return shotCycle(true).find((e) => e.key === viewKey(view))?.name ?? '';
   }
 
