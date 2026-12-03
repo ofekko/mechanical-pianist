@@ -1,0 +1,10 @@
+PASS  [AC-N-01] default off: no bars drawn, group hidden, pref unset, button not pressed  {"on":false,"vis":false,"drawn":{"bars":0,"flashes":0},"ls":null,"pressed":"false","cls":false,"toast":"","toastShown":false}
+PASS  [AC-N-08] Notes button after Open piano, title  {"title":"Falling notes (N)","text":"Notes","afterOpen":true}
+PASS  [AC-N-07] N turns it on: bars drawn, pressed, persisted, first-time toast  {"on":true,"vis":true,"drawn":{"bars":6,"flashes":0},"ls":"1","pressed":"true","cls":true,"toast":"Falling notes · they land as the hammers strike · N to hide","toastShown":false}
+PASS  [AC-N-07] e.repeat ignored (one real press flips once)  {"on":false}
+PASS  [AC-N-07] second N on again; toast only the first time this visit  {"on":true}
+PASS  [AC-N-08] button click toggles  {"on":false,"vis":true,"drawn":{"bars":6,"flashes":0},"ls":"0","pressed":"false","cls":false,"toast":"Falling notes · they land as the hammers strike · N to hide","toastShown":false}
+PASS  [AC-N-07] toggle is a no-op while exporting  {"on":true}
+PASS  [AC-N-04] same t after a seek away and back: identical pixels  {"a1":"ef7f787b","a2":"ef7f787b"}
+PASS  [AC-N-09] ?notes=1 on at load, written through  {"on":true,"vis":true,"drawn":{"bars":6,"flashes":0},"ls":"1","pressed":"true","cls":true,"toast":"","toastShown":false}
+console errors: 0 []
