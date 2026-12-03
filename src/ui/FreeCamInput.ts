@@ -28,6 +28,14 @@ export const FLY_KEYS: Record<string, ['x' | 'y' | 'z', 1 | -1]> = {
 
 export type FreeKeyAction = 'fly' | 'reset' | 'exit' | 'narrow' | 'widen' | 'shift' | null;
 
+/** physical keys that enter or leave free mode (F, 5) */
+export const FREE_TOGGLE_CODES = new Set(['KeyF', 'Digit5', 'Numpad5']);
+
+/** a held F or 5 auto-repeats: those keydowns must not toggle, or the view flickers */
+export function isFreeToggleRepeat(e: { code: string; repeat: boolean }): boolean {
+  return e.repeat && FREE_TOGGLE_CODES.has(e.code);
+}
+
 /** what a physical key (KeyboardEvent.code) does in free mode */
 export function freeKeyAction(code: string): FreeKeyAction {
   if (code in FLY_KEYS) return 'fly';

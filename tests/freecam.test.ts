@@ -4,7 +4,7 @@ import { DOLLY_STEP, FLY_SPEED, FLY_TAU, FOV_MAX, FOV_MIN, FreeCamera, MAX_PITCH
 import { ROOM } from '../src/presentation/Environment';
 import { HAMMER_X, STRIKE_Y } from '../src/presentation/ActionLayout';
 import type { CameraState } from '../src/presentation/CinematicCamera';
-import { FLY_KEYS, FreeCamInput, freeKeyAction } from '../src/ui/FreeCamInput';
+import { FLY_KEYS, FREE_TOGGLE_CODES, FreeCamInput, freeKeyAction, isFreeToggleRepeat } from '../src/ui/FreeCamInput';
 import { CAMS, LIVE_CAMERA_KEYS } from '../src/ui/LivePanel';
 
 /** a shot as the director might give it: off to the treble side, looking down at the keys, rolled a little */
@@ -260,5 +260,22 @@ describe('free camera input', () => {
     expect(CAMS.map(([m]) => m as string)).not.toContain('free');
     expect(LIVE_CAMERA_KEYS.Digit5).toBeUndefined();
     expect(Object.values(LIVE_CAMERA_KEYS)).not.toContain('free');
+  });
+
+  test('a held F or 5 auto-repeats and must not toggle; WASD repeats as usual', () => {
+    expect([...FREE_TOGGLE_CODES].sort()).toEqual(['Digit5', 'KeyF', 'Numpad5']);
+    for (const code of FREE_TOGGLE_CODES) {
+      expect(isFreeToggleRepeat({ code, repeat: true })).toBe(true);
+      expect(isFreeToggleRepeat({ code, repeat: false })).toBe(false);
+    }
+    // movement, reset, lens, and 1–4: a held key is not a free-mode flicker
+    for (const code of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'Digit1', 'Digit2', 'Digit3', 'Digit4']) {
+      expect(isFreeToggleRepeat({ code, repeat: true })).toBe(false);
+    }
+    const inp = new FreeCamInput();
+    inp.active = true;
+    expect(inp.keyDown('KeyW', false)).toBe('fly');
+    expect(inp.keyDown('KeyW', false)).toBe('fly'); // a repeat of W stays a fly, not ignored
+    expect(inp.consume().move.z).toBe(1);
   });
 });

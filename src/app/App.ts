@@ -538,6 +538,8 @@ export class App {
   // ------------------------------------------------------------- view
   /** show a camera view: a clean cut, as the director's own cuts are (a glide between distant framings could pass through the case) */
   setCamera(v: CameraView) {
+    // F, 5 and 1–4 (and the camera buttons) must not cut the view while a video is being exported
+    if (this.exporting) return;
     if (sameView(v, this.camView) || !this.piece) return;
     if (v === 'free') {
       // not while playing live in v1 (live has its own camera path, and the keyboard is the piano)

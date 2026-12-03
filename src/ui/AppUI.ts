@@ -15,6 +15,7 @@ import { DEFAULT_FRAMING } from '../presentation/CinematicCamera';
 import { ROOMS, type RoomId } from '../audio/AudioEngine';
 import { DEFAULT_SOUND } from '../app/settings';
 import { STYLES } from '../presentation/VisualStyles';
+import { isFreeToggleRepeat } from './FreeCamInput';
 
 /** the free camera's hint on first entry (Designer, addendum A6) */
 export const FREE_HINT = {
@@ -515,6 +516,11 @@ export class AppUI {
         return;
       }
       if (this.library.isOpen) return; // the library takes the keyboard while it is open
+      // a held F or 5 auto-repeats: ignore those, or free mode flickers in and out (WASD may repeat as usual)
+      if (isFreeToggleRepeat(e)) {
+        e.preventDefault();
+        return;
+      }
       // the free camera's keys come first (by physical key, any layout): A, D and S fly instead of their shortcuts
       if (a.camView === 'free') {
         const act = a.freeInput.keyDown(e.code, e.shiftKey);
