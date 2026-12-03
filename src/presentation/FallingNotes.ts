@@ -137,9 +137,11 @@ export function visibleWindow(notes: readonly PerformanceNote[], endsMax: Float6
 }
 
 // the colours (linear, above 1 so bloom picks the bright part up): warmer ivory-gold on white keys, amber on black
-const WHITE = new THREE.Color(1.0, 0.70, 0.36);
-const BLACK = new THREE.Color(0.95, 0.42, 0.10);
-const GAIN = 1.5;
+export const WHITE = new THREE.Color(1.0, 0.70, 0.36);
+export const BLACK = new THREE.Color(0.95, 0.42, 0.10);
+export const GAIN = 1.5;
+/** the flash's own gain (on top of GAIN); at the strike this puts a white-key peak above the bloom threshold */
+export const FLASH_GAIN = 1.4;
 const FLASH_RADIUS = 0.018;
 
 export class FallingNotes {
@@ -156,7 +158,11 @@ export class FallingNotes {
   private p = new THREE.Vector3();
   private s = new THREE.Vector3();
   private c = new THREE.Color();
-  private order = new Int32Array(0);
+  /** scratch for overflow: which of the current window to keep (preallocated, never grown in sync) */
+  private order = new Int32Array(4096);
+  private keptScratch = new Int32Array(4096);
+  /** how many note indices in pick were considered last sync (after overflow drop) */
+  private filled = 0;
 
   constructor() {
     this.group.name = 'FallingNotes';
@@ -206,12 +212,12 @@ export class FallingNotes {
 
   /**
    * Pose every bar for time t. `keys` is the frame's depression per key;
-   * `glow` is look.glow. Nothing is allocated here except when more than
-   * CAPACITY bars compete for a frame (then the furthest are dropped).
+   * `glow` is look.glow. Nothing is allocated here (overflow uses preallocated scratch).
    */
   sync(t: number, notes: readonly PerformanceNote[] | null, keys: Float32Array, enabled: boolean, glow: number) {
     if (!enabled || !notes || !notes.length) {
       this.group.visible = false;
+      this.filled = 0;
       return;
     }
     if (notes !== this.notes) {
@@ -220,6 +226,7 @@ export class FallingNotes {
     }
     let n = visibleWindow(notes, this.endsMax, t, this.pick, this.score);
     if (n > CAPACITY) n = this.dropFurthest(n);
+    this.filled = n;
     let nb = 0;
     let nf = 0;
     const g = Math.max(0, glow);
@@ -246,7 +253,7 @@ export class FallingNotes {
         this.s.set(r, r * 0.7, r * 0.7);
         this.m.compose(this.p, this.q, this.s);
         this.flashes.setMatrixAt(nf, this.m);
-        this.flashes.setColorAt(nf, this.c.copy(base).multiplyScalar(GAIN * g * bar.impact * 0.9));
+        this.flashes.setColorAt(nf, this.c.copy(base).multiplyScalar(GAIN * g * bar.impact * FLASH_GAIN));
         nf++;
       }
     }
@@ -261,21 +268,68 @@ export class FallingNotes {
     this.group.visible = nb + nf > 0;
   }
 
-  /** keep the CAPACITY bars nearest their onset (the rare case: a dense window) */
+  /**
+   * Keep the CAPACITY bars nearest their onset (the rare dense window).
+   * Uses only preallocated scratch: no typed-array views, no sort comparator,
+   * no Int32Array.from. Same rule as before: lowest |start - t|, held notes
+   * first (score 0), ties by index.
+   */
   private dropFurthest(n: number): number {
-    if (this.order.length < n) this.order = new Int32Array(this.pick.length);
-    const idx = this.order.subarray(0, n);
-    for (let i = 0; i < n; i++) idx[i] = i;
-    idx.sort((a, b) => this.score[a] - this.score[b] || a - b);
-    const keep = idx.subarray(0, CAPACITY);
-    const picked = Int32Array.from(keep, (i) => this.pick[i]);
-    this.pick.set(picked);
+    const order = this.order;
+    for (let i = 0; i < n; i++) order[i] = i;
+    this.sortRange(order, n);
+    const tmp = this.keptScratch;
+    const pick = this.pick;
+    for (let i = 0; i < CAPACITY; i++) tmp[i] = pick[order[i]];
+    for (let i = 0; i < CAPACITY; i++) pick[i] = tmp[i];
     return CAPACITY;
+  }
+
+  /** score[a] - score[b], then index (a and b are positions in this.pick) */
+  private nearer(a: number, b: number): number {
+    const d = this.score[a] - this.score[b];
+    return d !== 0 ? d : a - b;
+  }
+
+  /** in-place heapsort of order[0..n) by nearer; no allocations */
+  private sortRange(order: Int32Array, n: number) {
+    for (let i = (n >> 1) - 1; i >= 0; i--) this.siftDown(order, i, n);
+    for (let end = n - 1; end > 0; end--) {
+      const t = order[0];
+      order[0] = order[end];
+      order[end] = t;
+      this.siftDown(order, 0, end);
+    }
+  }
+
+  private siftDown(order: Int32Array, i: number, n: number) {
+    for (;;) {
+      let max = i;
+      const l = i * 2 + 1;
+      const r = l + 1;
+      if (l < n && this.nearer(order[l], order[max]) > 0) max = l;
+      if (r < n && this.nearer(order[r], order[max]) > 0) max = r;
+      if (max === i) return;
+      const t = order[i];
+      order[i] = order[max];
+      order[max] = t;
+      i = max;
+    }
   }
 
   /** instances drawn last sync (for tests and the debug readout) */
   get drawn() {
     return { bars: this.bars.count, flashes: this.flashes.count };
+  }
+
+  /** how many notes were considered last sync (after overflow drop) */
+  get posedCount() {
+    return this.filled;
+  }
+
+  /** the note index (into the piece) of the i-th posed slot last sync */
+  posedIndex(i: number) {
+    return this.pick[i];
   }
 }
 

@@ -54,6 +54,9 @@ export interface Look {
   ao: number;
 }
 
+/** HDR luminance at which UnrealBloomPass starts to bloom (the falling-note flash is aimed above this; the bars themselves stay under it) */
+export const BLOOM_THRESHOLD = 1.6;
+
 export const DEFAULT_LOOK: Look = {
   style: 'golden',
   exposure: 1.0,
@@ -611,7 +614,7 @@ export class SceneRenderer {
       exposure: L.exposure * 0.82 * (ls.bounceOn ? 1 - 0.05 * Math.min(1, ls.bounce) : 1),
       bloomStrength: 0.3 * L.bloom,
       bloomRadius: 0.5,
-      bloomThreshold: 1.6,
+      bloomThreshold: BLOOM_THRESHOLD,
       // a dark, warm, sepia-leaning grade: deep, warm blacks, rolled-off amber
       // highlights, shadows left nearly neutral so the cyan joints still read
       saturation: L.saturation,

@@ -6,8 +6,12 @@ import {
   BAR_CLEARANCE,
   BAR_DEPTH,
   barAlpha,
+  BLACK,
   CAPACITY,
   FADE_LENGTH,
+  FLASH_GAIN,
+  GAIN,
+  WHITE,
   FALL_DISTANCE,
   FALL_SPEED,
   FALL_TIME,
@@ -25,6 +29,7 @@ import {
   visibleWindow,
 } from '../src/presentation/FallingNotes';
 import type { PerformanceNote } from '../src/core/types';
+import { BLOOM_THRESHOLD, DEFAULT_LOOK } from '../src/presentation/SceneRenderer';
 import { line, scoreOf } from './helpers';
 
 const C4 = keyOf(60);
@@ -194,6 +199,12 @@ describe('falling notes: which notes are drawn', () => {
     expect(run(notes, 19)).toEqual([0, 4]);
   });
 
+  const posedSet = (f: FallingNotes) => {
+    const s = new Set<number>();
+    for (let i = 0; i < f.posedCount; i++) s.add(f.posedIndex(i));
+    return s;
+  };
+
   test('over capacity the bars furthest from their onset are dropped', () => {
     const over = new FallingNotes();
     // 900 notes landing inside one window, all different starts
@@ -202,9 +213,28 @@ describe('falling notes: which notes are drawn', () => {
     const notes = mk(list);
     over.sync(10, notes, new Float32Array(KEY_COUNT), true, 1);
     expect(over.drawn.bars).toBe(CAPACITY);
-    // the ones kept are the nearest to their onset: with t = 10, the earliest starts
-    const near = notes.slice(0, CAPACITY).every((n) => n.start <= notes[CAPACITY - 1].start + 1e-9);
-    expect(near).toBe(true);
+    expect(over.posedCount).toBe(CAPACITY);
+    const kept = posedSet(over);
+    expect(kept.size).toBe(CAPACITY);
+    // at t = 10 every start is at or after t, so nearest to onset = the earliest 512 (indices 0..511)
+    for (let i = 0; i < CAPACITY; i++) expect(kept.has(i)).toBe(true);
+    for (let i = CAPACITY; i < 900; i++) expect(kept.has(i)).toBe(false);
+  });
+
+  test('a held note is kept when later notes overflow the window', () => {
+    const over = new FallingNotes();
+    const list: [number, number, number][] = [[0, 30, 60]]; // held at t = 10, score 0
+    for (let i = 0; i < 700; i++) list.push([10 + (i / 700) * 1.8, 14, 21 + (i % KEY_COUNT)]);
+    const notes = mk(list);
+    over.sync(10, notes, new Float32Array(KEY_COUNT), true, 1);
+    expect(over.drawn.bars).toBe(CAPACITY);
+    const kept = posedSet(over);
+    expect(kept.has(0)).toBe(true); // the held note
+    expect(kept.size).toBe(CAPACITY);
+    // and the 511 falling notes nearest their onset (the earliest of the 700)
+    for (let i = 1; i <= 511; i++) expect(kept.has(i)).toBe(true);
+    expect(kept.has(512)).toBe(false);
+    expect(kept.has(700)).toBe(false);
   });
 });
 
@@ -254,6 +284,26 @@ describe('falling notes: scene object', () => {
     expect(mat.transparent).toBe(true);
     expect(mat.opacity).toBe(0.82);
     expect(mat.depthWrite).toBe(false);
+  });
+});
+
+describe('falling notes: HDR colour versus the bloom threshold', () => {
+  const glow = DEFAULT_LOOK.glow;
+  const maxCh = (c: { r: number; g: number; b: number }, gain: number) => Math.max(c.r, c.g, c.b) * gain;
+  const flashPeak = (c: { r: number; g: number; b: number }) => maxCh(c, GAIN * glow * 1 * FLASH_GAIN);
+  // a bar with no impact flash, at full velocity (the brightest the bar itself gets)
+  const barBase = (c: { r: number; g: number; b: number }) => maxCh(c, GAIN * glow * 1 * (1 + 0.5 * 0));
+
+  test('the flash peak clears the bloom threshold; the bar itself (no flash) stays under it, white and black', () => {
+    expect(BLOOM_THRESHOLD).toBe(1.6);
+    expect(FLASH_GAIN).toBe(1.4);
+    expect(GAIN).toBe(1.5);
+    // white-key flash: 1.0 * 1.5 * 1.4 = 2.1 on red
+    expect(flashPeak(WHITE)).toBeCloseTo(2.1, 12);
+    expect(flashPeak(WHITE)).toBeGreaterThan(BLOOM_THRESHOLD);
+    expect(flashPeak(BLACK)).toBeGreaterThan(BLOOM_THRESHOLD);
+    expect(barBase(WHITE)).toBeLessThan(BLOOM_THRESHOLD);
+    expect(barBase(BLACK)).toBeLessThan(BLOOM_THRESHOLD);
   });
 });
 
