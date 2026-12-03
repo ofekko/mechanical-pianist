@@ -163,6 +163,17 @@ describe('free camera', () => {
     expect(c.position.distanceTo(inside)).toBe(0);
   });
 
+  test('stop() zeros residual flight velocity and dolly, and leaves the pose where it is', () => {
+    const c = fresh();
+    run(c, 0.4, 60, input({ move: { x: 0, y: 0, z: 1 }, dolly: 0.08, fast: true }));
+    expect(c.moving).toBe(true);
+    const before = c.state();
+    c.stop();
+    expect(c.moving).toBe(false);
+    expect(c.velocity.length()).toBe(0);
+    expect(c.state()).toEqual(before);
+  });
+
   test('R resets to the entry pose, wherever it has flown', () => {
     const c = fresh();
     run(c, 1, 60, input({ move: { x: 1, y: 1, z: 1 }, yaw: 0.01, pitch: 0.01, dolly: 0.01 }));
@@ -260,6 +271,30 @@ describe('free camera input', () => {
     expect(CAMS.map(([m]) => m as string)).not.toContain('free');
     expect(LIVE_CAMERA_KEYS.Digit5).toBeUndefined();
     expect(Object.values(LIVE_CAMERA_KEYS)).not.toContain('free');
+  });
+
+  test('fly keys still down when free mode ends are swallowed until keyup (A, D, S must not fire shortcuts)', () => {
+    const inp = new FreeCamInput();
+    inp.active = true;
+    expect(inp.keyDown('KeyS', false)).toBe('fly');
+    expect(inp.keyDown('KeyA', false)).toBe('fly');
+    inp.suppressHeld();
+    expect(inp.heldKeys).toEqual([]);
+    expect(inp.consume().move).toEqual({ x: 0, y: 0, z: 0 });
+    expect(inp.isSuppressed('KeyS')).toBe(true);
+    expect(inp.isSuppressed('KeyA')).toBe(true);
+    expect(inp.isSuppressed('KeyD')).toBe(false);
+    // after leaving, input is inactive: a repeat of S is not a fly and stays suppressed
+    inp.active = false;
+    expect(inp.keyDown('KeyS', false)).toBeNull();
+    expect(inp.isSuppressed('KeyS')).toBe(true);
+    inp.keyUp('KeyS');
+    expect(inp.isSuppressed('KeyS')).toBe(false);
+    expect(inp.isSuppressed('KeyA')).toBe(true);
+    inp.keyUp('KeyA');
+    expect(inp.suppressedKeys).toEqual([]);
+    // a fresh S after keyup is a normal key again
+    expect(inp.isSuppressed('KeyS')).toBe(false);
   });
 
   test('a held F or 5 auto-repeats and must not toggle; WASD repeats as usual', () => {

@@ -245,6 +245,7 @@ export class App {
     this.exporting = true;
     // the free camera holds the pose it had as the export began; input waits until it is over
     this.exportCam = this.camView === 'free' ? this.freeCam.state() : null;
+    this.freeCam.stop();
     this.freeInput.active = false;
     this.speed = 1;
     this.autoQuality = false;
@@ -257,6 +258,7 @@ export class App {
     return () => {
       this.exporting = false;
       this.exportCam = null;
+      this.freeCam.stop();
       this.freeInput.releaseAll();
       this.freeInput.consume();
       this.freeInput.active = this.camView === 'free';
@@ -548,10 +550,14 @@ export class App {
       this.freeCam.enter(this.cameraAt(this.viewTime()));
       this.freeFrom = this.camView;
     }
+    const leaving = this.camView === 'free' && v !== 'free';
     this.camView = v;
     const free = v === 'free';
     this.freeInput.active = free;
-    this.freeInput.releaseAll();
+    if (leaving) {
+      this.freeInput.suppressHeld();
+      this.freeCam.stop();
+    } else this.freeInput.releaseAll();
     this.canvas.classList.toggle('free-cam', free);
     this.invalidate();
     this.emit('view');

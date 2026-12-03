@@ -524,6 +524,11 @@ export class AppUI {
         e.preventDefault();
         return;
       }
+      // a fly key still held after leaving free mode: swallow it until keyup, so its shortcut does not fire (FC-BUG-002)
+      if (a.freeInput.isSuppressed(e.code)) {
+        e.preventDefault();
+        return;
+      }
       // the free camera's keys come first (by physical key, any layout): A, D and S fly instead of their shortcuts
       if (a.camView === 'free') {
         const act = a.freeInput.keyDown(e.code, e.shiftKey);

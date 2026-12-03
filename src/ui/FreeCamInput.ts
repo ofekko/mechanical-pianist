@@ -63,6 +63,8 @@ export class FreeCamInput {
   /** the app should draw a frame (input arrived while paused) */
   onWake: (() => void) | null = null;
   private held = new Set<string>();
+  /** fly keys still physically down after free mode ended: swallow until keyup */
+  private suppressed = new Set<string>();
   private shift = false;
   private yaw = 0;
   private pitch = 0;
@@ -90,11 +92,12 @@ export class FreeCamInput {
 
   keyUp(code: string, shiftKey = false) {
     this.held.delete(code);
+    this.suppressed.delete(code);
     if (code === 'ShiftLeft' || code === 'ShiftRight') this.shift = false;
     else this.shift = shiftKey && this.shift;
   }
 
-  /** let go of everything held: keys and drags (focus lost, tab hidden, mode left) */
+  /** let go of everything held: keys and drags (focus lost, tab hidden, mode left). Keys waiting for keyup stay suppressed. */
   releaseAll() {
     this.held.clear();
     this.shift = false;
@@ -102,9 +105,27 @@ export class FreeCamInput {
     this.pair = null;
   }
 
+  /**
+   * Free mode is ending with keys still down: remember them and let go of the flight.
+   * Auto-repeat of A, D or S must not fire the drawer, debug or style shortcut until that key is released.
+   */
+  suppressHeld() {
+    for (const c of this.held) this.suppressed.add(c);
+    this.releaseAll();
+  }
+
+  isSuppressed(code: string) {
+    return this.suppressed.has(code);
+  }
+
   /** keys held now (for tests) */
   get heldKeys(): string[] {
     return [...this.held];
+  }
+
+  /** keys waiting for keyup (for tests) */
+  get suppressedKeys(): string[] {
+    return [...this.suppressed];
   }
 
   /** this frame's input; the drags and notches gathered since the last call are used up */
