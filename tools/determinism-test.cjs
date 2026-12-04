@@ -5,6 +5,9 @@
 //
 //   npm run dev                      (in another terminal)
 //   node tools/determinism-test.cjs [http://127.0.0.1:5174/]
+//
+// Pixel hashes are only comparable to a clean main checkout when `public/plans`
+// is absent (it is gitignored; `npm run build` writes it). See FN-BUG-001.
 const { chromium } = require('playwright');
 
 (async () => {
@@ -55,7 +58,7 @@ const { chromium } = require('playwright');
       app.renderAt(rnd() * D);
       same.push(probe(49.45));
     }
-    return { out, same };
+    return { out, same, notesOn: app.notesOn, prebuilt: Object.keys(app.prebuilt || {}).length };
   });
 
   let ok = true;
@@ -71,6 +74,21 @@ const { chromium } = require('playwright');
   ok &&= sameOk;
   console.log(`5 seeks to t=49.45 from random places: ${sameOk ? 'identical' : 'DIFFERENT'}`);
   console.log(ok ? 'DETERMINISTIC' : 'NOT DETERMINISTIC');
+  // Off-path pixels vs pre-feature main (2d93727). FN-BUG-001 hashed a3aaa3ca /
+  // b4915af1 on a worktree that had `public/plans` from `npm run build` (gitignored).
+  // Those files change the picture even when stateHash and notes-off are unchanged;
+  // `prepassHidden` does not. With public/plans moved aside, 0afe4e7 already matches.
+  const OFF_MAIN = { '12.4': '86bc8d02', '62.06': 'ac1055cb' };
+  if (!result.notesOn && !result.prebuilt) {
+    for (const [t, expect] of Object.entries(OFF_MAIN)) {
+      const got = result.out[t] && result.out[t].forward && result.out[t].forward.px;
+      const match = got === expect;
+      ok = ok && match;
+      console.log(`off-path vs main t=${t}  pixels ${got}  expected ${expect}  ${match ? 'OK' : 'MISMATCH'}`);
+    }
+  } else if (!result.notesOn && result.prebuilt) {
+    console.log(`off-path vs main skipped: public/plans is being served (${result.prebuilt} prepared pieces). Move it aside to compare with main.`);
+  }
   await browser.close();
   process.exit(ok ? 0 : 1);
 })();
