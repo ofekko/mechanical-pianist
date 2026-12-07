@@ -3,15 +3,20 @@ import { planChecked } from '../src/app/plan';
 import { KEYS, KEY_COUNT, keyOf, keySurfacePoint } from '../src/core/keyboard';
 import { keyTravel } from '../src/performance/KeyMechanics';
 import {
-  BAR_CLEARANCE,
-  BAR_DEPTH,
-  barAlpha,
-  BLACK,
+  BACK_OFFSET_BLACK,
+  BACK_OFFSET_WHITE,
   CAPACITY,
-  FADE_LENGTH,
-  FLASH_GAIN,
-  GAIN,
-  WHITE,
+  CORE_GAIN,
+  CORE_MIX,
+  FLARE_GAIN,
+  HALO_INTENSITY,
+  MIN_LENGTH,
+  RIM_GAIN,
+  WIDTH_BLACK,
+  WIDTH_WHITE,
+  handOf,
+  handRule,
+  handsOf,
   FALL_DISTANCE,
   FALL_SPEED,
   FALL_TIME,
@@ -28,6 +33,7 @@ import {
   saveNotesPref,
   visibleWindow,
 } from '../src/presentation/FallingNotes';
+import { Color } from 'three';
 import type { PerformanceNote } from '../src/core/types';
 import { BLOOM_THRESHOLD, DEFAULT_LOOK } from '../src/presentation/SceneRenderer';
 import { line, scoreOf } from './helpers';
@@ -35,7 +41,8 @@ import { line, scoreOf } from './helpers';
 const C4 = keyOf(60);
 const Fs4 = keyOf(66); // a black key
 const note = (o: Partial<{ start: number; end: number; velocity: number }> = {}) => ({ start: 10, end: 11, velocity: 0.6, ...o });
-const surface = (k = C4, d = 1) => keySurfacePoint(k, k.frontZ, d, [0, 0, 0]);
+const backZ = (k = C4) => k.backZ + (k.black ? BACK_OFFSET_BLACK : BACK_OFFSET_WHITE);
+const surface = (k = C4, d = 1) => keySurfacePoint(k, backZ(k), d, [0, 0, 0]);
 
 describe('falling notes: a bar at time t', () => {
   test('constants: 2 s over 0.8 m is 0.4 m/s', () => {
@@ -44,22 +51,38 @@ describe('falling notes: a bar at time t', () => {
     expect(FALL_SPEED).toBeCloseTo(0.4, 12);
   });
 
-  test('at the strike the bottom sits on the depressed front/top edge, white and black, correct x and width', () => {
-    for (const k of [C4, Fs4, keyOf(21), keyOf(108)]) {
+  test('at the strike the bottom sits on the depressed BACK edge (backZ + 4.5 / 6.5 mm), white and black, correct x and width', () => {
+    expect(BACK_OFFSET_WHITE).toBe(0.0045);
+    expect(BACK_OFFSET_BLACK).toBe(0.0065);
+    for (const k of [C4, Fs4, keyOf(21), keyOf(108), keyOf(61), keyOf(62)]) {
       const n = note();
       const b = barAt(n, k, n.start, 1);
       const s = surface(k, 1);
       expect(b.visible).toBe(true);
       expect(b.y).toBe(s[1]);
       expect(b.landingY).toBe(s[1]);
-      expect(b.x).toBeCloseTo((k.frontLeft + k.frontRight) / 2, 12);
-      expect(b.width).toBeCloseTo(k.frontRight - k.frontLeft, 12);
-      // a thin slab just in front of the key's front face, clear of it
-      expect(b.z).toBeCloseTo(s[2] + BAR_CLEARANCE + BAR_DEPTH / 2, 12);
+      expect(b.z).toBe(s[2]);
+      // white keys: the narrow tail between the black keys; 80 % / 85 % of the key's width there
+      const left = k.black ? k.frontLeft : k.tailLeft;
+      const right = k.black ? k.frontRight : k.tailRight;
+      expect(b.x).toBeCloseTo((left + right) / 2, 12);
+      expect(b.width).toBeCloseTo((right - left) * (k.black ? WIDTH_BLACK : WIDTH_WHITE), 12);
+      // at the back, not the front
+      expect(b.z).toBeLessThan(k.frontZ - 0.05);
+      expect(Math.abs(b.z - k.backZ)).toBeLessThan(0.01);
     }
-    // black keys land higher than white ones, and not at the same z
+    expect(WIDTH_WHITE).toBe(0.8);
+    expect(WIDTH_BLACK).toBe(0.85);
+    // black keys land higher than white ones
     expect(barAt(note(), Fs4, 10, 1).y).toBeGreaterThan(barAt(note(), C4, 10, 1).y);
-    expect(barAt(note(), Fs4, 10, 1).z).not.toBeCloseTo(barAt(note(), C4, 10, 1).z, 3);
+  });
+
+  test('a very short note is still a closed bar MIN_LENGTH (8 mm) long', () => {
+    expect(MIN_LENGTH).toBe(0.008);
+    const n = note({ start: 10, end: 10.005 });
+    expect(barAt(n, C4, 9, 0).height).toBeCloseTo(MIN_LENGTH, 12);
+    expect(barAt(n, C4, 10.001, 1).height).toBeCloseTo(MIN_LENGTH, 12);
+    expect(barAt(n, C4, 10.005, 1).visible).toBe(false);
   });
 
   test('the landing is the onset, not the fingertip contact (a non-zero keyTravel lookahead changes nothing)', () => {
@@ -139,19 +162,6 @@ describe('falling notes: a bar at time t', () => {
       expect(v).toBeLessThanOrEqual(last);
       last = v;
     }
-  });
-
-  test('top fade: opaque at the landing, clear at the top, ramp over the last 0.12 m', () => {
-    expect(FADE_LENGTH).toBe(0.12);
-    const h = 0.4;
-    expect(barAlpha(h, 0)).toBe(1);
-    expect(barAlpha(h, h - FADE_LENGTH)).toBe(1);
-    expect(barAlpha(h, h - FADE_LENGTH / 2)).toBeCloseTo(0.5, 12);
-    expect(barAlpha(h, h)).toBe(0);
-    // a short bar still has an opaque landing
-    expect(barAlpha(0.05, 0)).toBe(1);
-    expect(barAlpha(0.05, 0.05)).toBe(0);
-    expect(barAlpha(0.05, 0.025)).toBeCloseTo(0.5, 12);
   });
 
   test('a pure function of t: the same inputs give the same pose in any order (seek, scrub, step)', () => {
@@ -268,9 +278,9 @@ describe('falling notes: scene object', () => {
     expect(f.group.visible).toBe(false);
   });
 
-  test('the bars are plain scene objects: no shadows, not culled away, one draw call each for bars and flashes', () => {
+  test('the bars are plain scene objects: no shadows, not culled away, one draw call each for bars, halos and flares', () => {
     const f = new FallingNotes();
-    expect(f.group.children.length).toBe(2);
+    expect(f.group.children.length).toBe(3);
     for (const m of f.group.children) {
       expect(m.castShadow).toBe(false);
       expect(m.receiveShadow).toBe(false);
@@ -278,32 +288,105 @@ describe('falling notes: scene object', () => {
     }
   });
 
-  test('a bar is translucent and does not write depth, so a hand can show through it', () => {
+  test('bars are solid closed shapes; halo and flare are additive and do not write depth', () => {
     const f = new FallingNotes();
-    const mat = (f.group.children[0] as unknown as { material: { transparent: boolean; opacity: number; depthWrite: boolean } }).material;
-    expect(mat.transparent).toBe(true);
-    expect(mat.opacity).toBe(0.82);
-    expect(mat.depthWrite).toBe(false);
+    type M = { material: { transparent: boolean; depthWrite: boolean; blending: number } };
+    const [bar, halo, flare] = f.group.children as unknown as M[];
+    expect(bar.material.transparent).toBe(false);
+    for (const g of [halo, flare]) {
+      expect(g.material.transparent).toBe(true);
+      expect(g.material.depthWrite).toBe(false);
+      expect(g.material.blending).toBe(2); // THREE.AdditiveBlending
+    }
+  });
+
+  test('a halo per bar; the flare only within IMPACT_TIME of the strike', () => {
+    const f = new FallingNotes();
+    f.sync(5.5 + IMPACT_TIME / 2, some, keys, true, 1);
+    expect(f.drawn.halos).toBe(f.drawn.bars);
+    expect(f.drawn.flashes).toBe(1);
+    f.sync(5.5 + IMPACT_TIME, some, keys, true, 1);
+    expect(f.drawn.flashes).toBe(0);
+  });
+
+  test('colours: rim per hand, black keys the darker variant; defaults are the Designer\'s exact values', () => {
+    const f = new FallingNotes();
+    const hex = (c: { getHexString(): string }) => '#' + c.getHexString();
+    expect(hex(f.rimOf('L', false))).toBe('#e0367a');
+    expect(hex(f.rimOf('L', true))).toBe('#a82560');
+    expect(hex(f.rimOf('R', false))).toBe('#6fa8ff');
+    expect(hex(f.rimOf('R', true))).toBe('#3e6fd8');
+    f.setColors({ L: '#22aa44', R: '#6fa8ff' });
+    expect(hex(f.rimOf('L', false))).toBe('#22aa44');
+    expect(hex(f.rimOf('R', true))).toBe('#3e6fd8');
   });
 });
 
 describe('falling notes: HDR colour versus the bloom threshold', () => {
   const glow = DEFAULT_LOOK.glow;
-  const maxCh = (c: { r: number; g: number; b: number }, gain: number) => Math.max(c.r, c.g, c.b) * gain;
-  const flashPeak = (c: { r: number; g: number; b: number }) => maxCh(c, GAIN * glow * 1 * FLASH_GAIN);
-  // a bar with no impact flash, at full velocity (the brightest the bar itself gets)
-  const barBase = (c: { r: number; g: number; b: number }) => maxCh(c, GAIN * glow * 1 * (1 + 0.5 * 0));
+  const lin = (hex: string) => new Color(hex);
+  const maxCh = (c: Color) => Math.max(c.r, c.g, c.b);
+  const core = (hex: string) => lin(hex).lerp(new Color(1, 1, 1), CORE_MIX).multiplyScalar(CORE_GAIN * glow);
 
-  test('the flash peak clears the bloom threshold; the bar itself (no flash) stays under it, white and black', () => {
-    expect(BLOOM_THRESHOLD).toBe(1.6);
-    expect(FLASH_GAIN).toBe(1.4);
-    expect(GAIN).toBe(1.5);
-    // white-key flash: 1.0 * 1.5 * 1.4 = 2.1 on red
-    expect(flashPeak(WHITE)).toBeCloseTo(2.1, 12);
-    expect(flashPeak(WHITE)).toBeGreaterThan(BLOOM_THRESHOLD);
-    expect(flashPeak(BLACK)).toBeGreaterThan(BLOOM_THRESHOLD);
-    expect(barBase(WHITE)).toBeLessThan(BLOOM_THRESHOLD);
-    expect(barBase(BLACK)).toBeLessThan(BLOOM_THRESHOLD);
+  test('the core and rim of every default colour, and the flare, are over the bloom threshold; the halo is a soft shell under it', () => {
+    expect([CORE_GAIN, RIM_GAIN, CORE_MIX, HALO_INTENSITY, FLARE_GAIN, IMPACT_TIME]).toEqual([3, 1.8, 0.75, 0.35, 4, 0.15]);
+    for (const hex of ['#e0367a', '#a82560', '#6fa8ff', '#3e6fd8']) {
+      expect(maxCh(core(hex))).toBeGreaterThan(BLOOM_THRESHOLD);
+      expect(maxCh(lin(hex).multiplyScalar(FLARE_GAIN * glow).lerp(new Color(FLARE_GAIN, FLARE_GAIN, FLARE_GAIN), CORE_MIX))).toBeGreaterThan(BLOOM_THRESHOLD);
+      expect(maxCh(lin(hex).multiplyScalar(HALO_INTENSITY * glow))).toBeLessThan(BLOOM_THRESHOLD);
+    }
+    // the rim is always dimmer than the core, so each bar reads as a hot centre with a coloured edge
+    for (const hex of ['#e0367a', '#a82560', '#6fa8ff', '#3e6fd8']) {
+      expect(maxCh(lin(hex).multiplyScalar(RIM_GAIN))).toBeLessThan(maxCh(core(hex)));
+    }
+  });
+});
+
+describe('falling notes: which hand (colour only)', () => {
+  type SN = Parameters<typeof handOf>[0];
+  let id = 0;
+  const n = (midi: number, track = 0) => ({ id: `n${id++}`, midi, track, start: 0, end: 1, velocity: 0.8 }) as SN;
+  const sc = (notes: SN[], selectedTracks: number[]) => ({ notes, selectedTracks }) as unknown as Parameters<typeof handRule>[0] & object;
+
+  test('one track (or none selected with notes): split at C4, 59 L / 60 R', () => {
+    const one = sc([n(40), n(70)], [0]);
+    expect(handRule(one)).toBeNull();
+    expect(handOf(n(59), one)).toBe('L');
+    expect(handOf(n(60), one)).toBe('R');
+    expect(handOf(n(59), null)).toBe('L');
+    expect(handOf(n(60), undefined)).toBe('R');
+    // a second track with no notes does not count
+    expect(handRule(sc([n(40), n(70)], [0, 1]))).toBeNull();
+  });
+
+  test('two tracks: the higher mean pitch is R, whatever the note itself', () => {
+    const two = sc([n(70, 0), n(72, 0), n(40, 1), n(45, 1)], [0, 1]);
+    expect(handOf(n(30, 0), two)).toBe('R');
+    expect(handOf(n(90, 1), two)).toBe('L');
+    // swapped track order: still by pitch
+    const swapped = sc([n(40, 0), n(70, 1)], [0, 1]);
+    expect(handOf(n(40, 0), swapped)).toBe('L');
+    expect(handOf(n(70, 1), swapped)).toBe('R');
+    // an unselected track is ignored (its notes fall back to the pitch split)
+    const three = sc([n(70, 0), n(40, 1), n(100, 2)], [0, 1]);
+    expect(handOf(n(100, 2), three)).toBe('R');
+    expect(handOf(n(50, 2), three)).toBe('L');
+  });
+
+  test('more than two tracks: ranked by mean pitch, the upper half R', () => {
+    const four = sc([n(80, 0), n(70, 1), n(50, 2), n(40, 3)], [0, 1, 2, 3]);
+    expect([0, 1, 2, 3].map((t) => handOf(n(60, t), four))).toEqual(['R', 'R', 'L', 'L']);
+    const three = sc([n(80, 0), n(60, 1), n(40, 2)], [0, 1, 2]);
+    expect([0, 1, 2].map((t) => handOf(n(60, t), three))).toEqual(['R', 'R', 'L']);
+  });
+
+  test('the demo pieces: handsOf gives one hand per note, both hands used', () => {
+    const score = scoreOf(line('C4 E4 G4 C5', { step: 0.5 }), line('C3+G3', { start: 0.1, step: 2, dur: 1.8, track: 1 }));
+    const hands = handsOf(score.notes, score);
+    expect(hands.length).toBe(score.notes.length);
+    score.notes.forEach((x, i) => expect(hands[i]).toBe(x.track === 0 ? 1 : 0));
+    const single = scoreOf(line('B3 C4', { step: 0.5 }));
+    expect(Array.from(handsOf(single.notes, single))).toEqual([0, 1]);
   });
 });
 
@@ -311,14 +394,14 @@ describe('falling notes: a real performance', () => {
   const score = scoreOf(line('C4 E4 G4 C5', { step: 0.5, vel: 0.5 }), line('C3+G3', { start: 0.1, step: 2, dur: 1.8, vel: 0.9 }));
   const { timeline, perf } = planChecked(score);
 
-  test('every note lands on the key edge at its onset, and the key is at its full dip then', () => {
+  test('every note lands on the key back edge at its onset, and the key is at its full dip then', () => {
     for (const n of perf.notes) {
       const idx = n.midi - 21;
       const frame = timeline.evaluate(n.start);
       // the picture's key is bottomed out at the hammer's strike
       expect(frame.keys[idx]).toBeGreaterThan(0.97);
       const b = barAt(n, KEYS[idx], n.start, frame.keys[idx]);
-      const s = keySurfacePoint(KEYS[idx], KEYS[idx].frontZ, frame.keys[idx], [0, 0, 0]);
+      const s = keySurfacePoint(KEYS[idx], backZ(KEYS[idx]), frame.keys[idx], [0, 0, 0]);
       expect(b.y).toBe(s[1]);
       expect(b.impact).toBe(1);
     }
