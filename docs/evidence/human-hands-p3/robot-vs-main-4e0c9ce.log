@@ -1,0 +1,26 @@
+follow/golden        new d7d3dab6 robot  main d7d3dab6 robot  identical
+follow/studio        new 42430b7d robot  main 42430b7d robot  identical
+follow/faded         new b380b4ca robot  main b380b4ca robot  identical
+follow/moonlight     new c330bc30 robot  main c330bc30 robot  identical
+follow/noir          new 7bea65e2 robot  main 7bea65e2 robot  identical
+follow/noir-cyan     new 8a681322 robot  main 8a681322 robot  identical
+overhead/golden      new 1d935ed8 robot  main 1d935ed8 robot  identical
+overhead/studio      new c0145bf robot  main c0145bf robot  identical
+overhead/faded       new 7ffbdefd robot  main 7ffbdefd robot  identical
+overhead/moonlight   new 56b5f907 robot  main 56b5f907 robot  identical
+overhead/noir        new fd50101e robot  main fd50101e robot  identical
+overhead/noir-cyan   new a71a0252 robot  main a71a0252 robot  identical
+macro/golden         new be7718db robot  main be7718db robot  identical
+macro/studio         new 6d5ea7e0 robot  main 6d5ea7e0 robot  identical
+macro/faded          new def367aa robot  main def367aa robot  identical
+macro/moonlight      new feb1376b robot  main feb1376b robot  identical
+macro/noir           new 8e4b48ff robot  main 8e4b48ff robot  identical
+macro/noir-cyan      new a587b39e robot  main a587b39e robot  identical
+cinematic/golden     new f656b54e robot  main f656b54e robot  identical
+cinematic/studio     new 6082f13f robot  main 6082f13f robot  identical
+cinematic/faded      new b59da766 robot  main b59da766 robot  identical
+cinematic/moonlight  new 99bd1538 robot  main 99bd1538 robot  identical
+cinematic/noir       new 80b275ed robot  main 80b275ed robot  identical
+cinematic/noir-cyan  new 39d361d8 robot  main 39d361d8 robot  identical
+24/24 identical
+diff exit 0
