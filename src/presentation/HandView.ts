@@ -53,7 +53,7 @@ export function resolveHandsPref(params: URLSearchParams, storage: Store | null)
   return loadHandsPref(storage);
 }
 
-/** which human-hand assets to load: high (2048² KTX2, full mesh) or low (1024² KTX2, ~50% triangles) */
+/** which human-hand assets to load: high (2048² WebP, full mesh) or low (1024² WebP, ~50% triangles) */
 export type HandTier = 'high' | 'low';
 
 /**

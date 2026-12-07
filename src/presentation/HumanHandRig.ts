@@ -1,5 +1,5 @@
 // The human hands: two models (public/assets/human_hand*.glb, tools/process-human-hand.mjs;
-// human_hand_2*.glb, tools/process-human-hand-2.mjs; KTX2 and WebP, two tiers), one rig; what differs between
+// human_hand_2*.glb, tools/process-human-hand-2.mjs; WebP, two tiers), one rig; what differs between
 // them is a HandModelProfile (HUMAN_1, the default, and HUMAN_2). Described below for the first:
 // the human hand, driven by the same HandPose as the robot (HandRig): the pipeline stays the
 // single source of truth (the retarget below only reads it), with no animation mixer.
@@ -755,18 +755,18 @@ export const HUMAN_ENV_INTENSITY = 1.8;
  */
 export const HUMAN_COLOR: Record<'human' | 'human2', readonly [number, number, number]> = {
   human: [0.9, 0.8, 0.8],
-  human2: [1.3, 1.18, 1.08],
+  human2: [1.3, 1.298, 1.188],
 };
 /** the key term's gain per model (both hands of a model) */
-export const HAND_MODEL_GAIN: Record<'human' | 'human2', number> = { human: 1.0, human2: 1.35 };
+export const HAND_MODEL_GAIN: Record<'human' | 'human2', number> = { human: 1.0, human2: 1.4269 };
 /** per visual style: the key's colour (linear) and the fill's strength (fill_p) */
 export const HAND_LIGHT: Record<string, { readonly key: readonly [number, number, number]; readonly fill: number }> = {
-  golden: { key: [0.62, 0.86, 1.0], fill: 2.2 },
-  studio: { key: [0.85, 0.95, 1.0], fill: 1.0 },
-  faded: { key: [0.9, 0.95, 1.0], fill: 1.1 },
-  moonlight: { key: [1.0, 0.95, 0.8], fill: 1.2 },
-  noir: { key: [1, 1, 1], fill: 2.0 },
-  'noir-cyan': { key: [1, 1, 1], fill: 2.0 },
+  golden: { key: [0.627, 0.9858, 1.0], fill: 1.884 },
+  studio: { key: [0.6735, 1.0, 0.7505], fill: 0.797 },
+  faded: { key: [0.8866, 1.0, 0.9114], fill: 1.003 },
+  moonlight: { key: [0.9489, 1.0, 0.7472], fill: 0.777 },
+  noir: { key: [1.0, 0.6747, 0.7155], fill: 1.886 },
+  'noir-cyan': { key: [1.0, 0.6747, 0.7155], fill: 1.687 },
 };
 /** which camera is active, as far as the hands' fill is concerned */
 export type HandFillGate = 'close' | 'free' | 'off';
