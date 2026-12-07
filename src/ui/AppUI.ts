@@ -17,6 +17,9 @@ import { DEFAULT_SOUND } from '../app/settings';
 import { STYLES } from '../presentation/VisualStyles';
 import { isFreeToggleRepeat } from './FreeCamInput';
 import { NoteColorControl } from './NoteColorControl';
+import { HAND_KINDS, type HandKind } from '../presentation/HandView';
+
+const HAND_LABEL: Record<HandKind, string> = { robot: 'Robot', human: 'Human', human2: 'Human 2' };
 
 /** the free camera's hint on first entry (Designer, addendum A6) */
 export const FREE_HINT = {
@@ -159,11 +162,11 @@ export class AppUI {
       this.toggleNotes();
     };
     this.noteColors = new NoteColorControl(this.app, 'bar');
-    // robot or human hands (visual only; ?hands=human|robot; remembered)
+    // robot or human hands, cycling Robot → Human → Human 2 (visual only; ?hands=robot|human|human2; remembered)
     this.handsBtn = el('button', 'pill hands-btn');
     this.handsBtn.onclick = (e) => {
       e.stopPropagation();
-      void this.app.setHands(this.app.hands === 'robot' ? 'human' : 'robot');
+      void this.app.setHands(HAND_KINDS[(HAND_KINDS.indexOf(this.app.hands) + 1) % HAND_KINDS.length]);
     };
     mid.append(cams, this.openBtn, this.notesBtn, this.noteColors.root, this.handsBtn);
     const right = el('div', 'group right');
@@ -295,6 +298,7 @@ export class AppUI {
     if (what === 'view' && this.drawer.classList.contains('open') && this.tab === 'camera') this.renderDrawer();
     this.library.refresh(what);
     if (what === 'hands-failed') this.toast('The human hands could not be loaded; showing the robot hands', 6000);
+    if (what === 'hands-failed-human2') this.toast('Human 2 could not be loaded; showing the human hands', 6000);
     if (what === 'quality') this.toast(`Quality lowered to ${this.app.view.post.quality} to keep playback smooth (change it under ⚙ → Camera)`, 6000);
     if (what === 'audio') {
       const s = this.app.audio.status;
@@ -349,12 +353,13 @@ export class AppUI {
     this.notesBtn.classList.toggle('on', a.notesOn);
     this.notesBtn.setAttribute('aria-pressed', String(a.notesOn));
     this.noteColors.root.hidden = !a.notesOn;
-    const hk = a.hands === 'human' ? 'Human' : 'Robot';
+    const hk = HAND_LABEL[a.hands];
     if (this.handsBtn.dataset.kind !== hk) {
+      const nk = HAND_LABEL[HAND_KINDS[(HAND_KINDS.indexOf(a.hands) + 1) % HAND_KINDS.length]];
       this.handsBtn.dataset.kind = hk;
       this.handsBtn.textContent = `Hands: ${hk}`;
-      this.handsBtn.title = `Hands: ${hk} (click for ${hk === 'Human' ? 'the robot' : 'human hands'})`;
-      this.handsBtn.setAttribute('aria-label', `Hands: ${hk}. Switch to ${hk === 'Human' ? 'robot' : 'human'} hands`);
+      this.handsBtn.title = `Hands: ${hk} (click for ${nk})`;
+      this.handsBtn.setAttribute('aria-label', `Hands: ${hk}. Switch to ${nk}`);
     }
     this.noteColors.update();
     this.drawerColors?.update();

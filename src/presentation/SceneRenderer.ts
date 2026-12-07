@@ -10,7 +10,7 @@ import type { CameraState } from './CinematicCamera';
 import { Environment, DEFAULT_LIGHTS, WINDOW, WINDOW_BARS, type LightSettings } from './Environment';
 import { HandRig } from './HandRig';
 import type { HandKind, HandView } from './HandView';
-import { makeHumanHands, type HumanHandRig } from './HumanHandRig';
+import { HAND_MODELS, HUMAN2_ENV_INTENSITY, applyHuman2Look, makeHumanHands, type HumanHandRig } from './HumanHandRig';
 import { MIRROR_UNIFORMS, applyPalette, createPalette, type Palette } from './materials';
 import { SHARED_UNIFORMS as SHARED } from './shaderPatch';
 import { LightProbeGenerator } from 'three/addons/lights/LightProbeGenerator.js';
@@ -127,9 +127,10 @@ export class SceneRenderer {
   /** the hands drawn now: the robot's, or the human's once chosen and loaded */
   hands!: Record<Hand, HandView>;
   robotHands!: Record<Hand, HandRig>;
-  private humanHands: Record<Hand, HumanHandRig> | null = null;
-  /** the human model's load, while in flight */
-  private humanLoad: Promise<void> | null = null;
+  /** each human model's hands, once loaded */
+  private humanHands: Partial<Record<'human' | 'human2', Record<Hand, HumanHandRig>>> = {};
+  /** each human model's load, while in flight */
+  private humanLoad: Partial<Record<'human' | 'human2', Promise<void> | null>> = {};
   handKind: HandKind = 'robot';
   private handsWanted: HandKind = 'robot';
   private assetBase = '';
@@ -268,21 +269,22 @@ export class SceneRenderer {
   }
 
   /**
-   * Robot or human hands. The human model is loaded the first time it is
-   * chosen (2048² textures for desktop high quality, 1024² otherwise). Visual
+   * Robot or human hands (two human models). Each human model is loaded the
+   * first time it is chosen (2048² textures for desktop high quality, 1024²
+   * otherwise), then kept. Visual
    * only: the performance and its state hash do not depend on it. Motion blur
    * follows the skinned fingers too (each mesh's bones at the shutter's start,
    * userData.prevBones).
    */
   async setHandKind(kind: HandKind, highRes: boolean): Promise<void> {
     this.handsWanted = kind;
-    if (kind === 'human' && !this.humanHands) {
-      // one load at a time: a second request while it is in flight waits for the same one
-      this.humanLoad ??= this.loadHuman(highRes).finally(() => (this.humanLoad = null));
-      await this.humanLoad;
+    if (kind !== 'robot' && !this.humanHands[kind]) {
+      // one load at a time per model: a second request while it is in flight waits for the same one
+      this.humanLoad[kind] ??= this.loadHuman(kind, highRes).finally(() => (this.humanLoad[kind] = null));
+      await this.humanLoad[kind];
     }
     if (this.handsWanted !== kind || kind === this.handKind) return;
-    const next: Record<Hand, HandView> = kind === 'human' ? this.humanHands! : this.robotHands;
+    const next: Record<Hand, HandView> = kind === 'robot' ? this.robotHands : this.humanHands[kind]!;
     this.scene.remove(this.hands.L.root, this.hands.R.root);
     this.hands = next;
     this.scene.add(next.L.root, next.R.root);
@@ -291,21 +293,25 @@ export class SceneRenderer {
     this.hasPrev = false;
   }
 
-  private async loadHuman(highRes: boolean) {
-    const g = await new GLTFLoader().loadAsync(`${this.assetBase}assets/${highRes ? 'human_hand' : 'human_hand_1k'}.glb`);
-    this.humanHands = makeHumanHands(g.scene);
+  private async loadHuman(kind: 'human' | 'human2', highRes: boolean) {
+    const profile = HAND_MODELS[kind];
+    const g = await new GLTFLoader().loadAsync(`${this.assetBase}assets/${highRes ? profile.assets.high : profile.assets.low}.glb`);
+    const hands = makeHumanHands(g.scene, profile);
+    this.humanHands[kind] = hands;
+    if (kind === 'human2') for (const h of [hands.L, hands.R]) applyHuman2Look(h);
     this.humanEnv();
   }
 
   /** the human hands' skin sees the same captured room as the robot's shell */
   private humanEnv() {
-    if (!this.humanHands || !this.handEnv) return;
-    for (const h of [this.humanHands.L, this.humanHands.R])
-      for (const m of h.surfaceMaterials) {
-        (m as THREE.MeshStandardMaterial).envMap = this.handEnv;
-        (m as THREE.MeshStandardMaterial).envMapIntensity = 1;
-        m.needsUpdate = true;
-      }
+    if (!this.handEnv) return;
+    for (const hands of Object.values(this.humanHands))
+      for (const h of [hands.L, hands.R])
+        for (const m of h.surfaceMaterials) {
+          (m as THREE.MeshStandardMaterial).envMap = this.handEnv;
+          (m as THREE.MeshStandardMaterial).envMapIntensity = hands === this.humanHands.human2 ? HUMAN2_ENV_INTENSITY : 1;
+          m.needsUpdate = true;
+        }
   }
 
   /** remember the bounced light and reflections as they are now, for the piano as it is now */

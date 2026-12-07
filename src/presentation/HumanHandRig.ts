@@ -1,5 +1,7 @@
-// The human hand (public/assets/human_hand.glb; see tools/process-human-hand.mjs)
-// driven by the same HandPose as the robot (HandRig): the pipeline stays the
+// The human hands: two models (public/assets/human_hand.glb, tools/process-human-hand.mjs;
+// human_hand_2.glb, tools/process-human-hand-2.mjs), one rig; what differs between
+// them is a HandModelProfile (HUMAN_1, the default, and HUMAN_2). Described below for the first:
+// the human hand, driven by the same HandPose as the robot (HandRig): the pipeline stays the
 // single source of truth (the retarget below only reads it), with no animation mixer.
 //
 // The model: one right hand, 22 joints (Wrist_00, a meta* bone per digit, then
@@ -42,13 +44,13 @@ import type { Hand } from '../core/types';
 import type { HandPose } from '../performance/HandPoser';
 import type { HandView } from './HandView';
 
-/** index, middle, ring, little: the model's names, in the robot's FINGERS order */
-const DIGITS = [
+/** index, middle, ring, little: the first model's names, in the robot's FINGERS order */
+const DIGITS: readonly (readonly [string, string, string, string])[] = [
   ['metaIndex_013', 'IndexBase_014', 'IndexMiddle_015', 'IndexEnd_016'],
   ['metaMiddle_09', 'MiddleBase_010', 'MiddleMiddle_011', 'MiddleEnd_012'],
   ['metaRing_05', 'RingBase_06', 'RingMiddle_07', 'RingEnd_08'],
   ['metaPinky_01', 'PinkyBase_02', 'PinkyMiddle_03', 'PinkyEnd_04'],
-] as const;
+];
 const THUMB_BONES = ['MetaThumb_017', 'ThumbBase_018', 'ThumbMiddle_019', 'ThumbEnd_020'] as const;
 
 /**
@@ -80,7 +82,7 @@ export const CONTACT: V3[] = [
   [0.0125, -0.013, 0.0065],
 ];
 
-/** the model's units to metres before tuning; the tuned scale is HumanCalibration.scale */
+/** the first model's units to metres before tuning; the tuned scale is HumanCalibration.scale */
 export const BASE_SCALE = 0.01;
 /** how much of the calibrated per-digit remainder moves the Base (knuckle) bone; the rest is left to the retarget */
 export const KNUCKLE_SHIFT = [0.5, 1, 1, 1, 1];
@@ -90,6 +92,93 @@ const X = new THREE.Vector3(1, 0, 0);
 const Z = new THREE.Vector3(0, 0, 1);
 /** the model frame → the canonical frame: half a turn about Y */
 const F = new THREE.Quaternion().setFromAxisAngle(Y, Math.PI);
+
+/**
+ * What differs between human hand models; the rig itself is the same. The
+ * model is a right hand; its bones' rest directions and flexion axes are read
+ * from the bind pose (calibrate), so only the axis each bone runs along and a
+ * lateral fallback (for a joint straight at bind) are given here.
+ */
+export interface HandModelProfile {
+  readonly id: 'human' | 'human2';
+  /** public/assets/<name>.glb: desktop high quality, and phones / medium / low */
+  readonly assets: { readonly high: string; readonly low: string };
+  /** the wrist bone (the palm's) */
+  readonly wrist: string;
+  /** thumb: meta, Base, Middle, End */
+  readonly thumb: readonly [string, string, string, string];
+  /** index, middle, ring, little: meta, Base, Middle, End */
+  readonly digits: readonly (readonly [string, string, string, string])[];
+  /** fingertip centres in each End bone's frame (model units) */
+  readonly tipLocal: Readonly<Record<string, readonly [number, number, number]>>;
+  /** model units to metres, before tuning */
+  readonly baseScale: number;
+  /** the model frame → the robot's canonical frame (its own mirror in X: the left hand uses it unchanged) */
+  readonly turn: THREE.Quaternion;
+  /** the axis each bone runs along, in its own frame */
+  readonly boneAxis: THREE.Vector3;
+  /** model space, the flexion axis of a joint straight at bind (the cross product of the bones' directions as they flex) */
+  readonly lateralAxis: THREE.Vector3;
+  /** forearm bones (above the wrist), held at bind: they follow the palm rigidly */
+  readonly forearm: readonly string[];
+  /** per digit, how much of the calibrated remainder moves the Base (knuckle) bone (KNUCKLE_SHIFT for the first model) */
+  readonly knuckleShift: readonly number[];
+}
+
+/** "First Person Hand - VR Ready": centimetres, bones along +X, fingers along +Z, the thumb at +X */
+export const HUMAN_1: HandModelProfile = {
+  id: 'human',
+  assets: { high: 'human_hand', low: 'human_hand_1k' },
+  wrist: 'Wrist_00',
+  thumb: THUMB_BONES,
+  digits: DIGITS,
+  tipLocal: TIP_LOCAL,
+  baseScale: BASE_SCALE,
+  turn: F,
+  boneAxis: X,
+  lateralAxis: X,
+  forearm: [],
+  knuckleShift: KNUCKLE_SHIFT,
+};
+
+/**
+ * The second model (Rigify DEF bones, the right half kept by
+ * tools/process-human-hand-2.mjs, which writes the bones' '.' as '_'): metres, already in the canonical frame
+ * (fingers -Z, the back of the hand +Y, the little finger +X), bones along
+ * +Y, with a sleeved forearm (two bones above the wrist, held at bind). A
+ * bending finger's bones turn about model -X.
+ */
+export const HUMAN_2: HandModelProfile = {
+  id: 'human2',
+  assets: { high: 'human_hand_2', low: 'human_hand_2_1k' },
+  wrist: 'DEF-hand_R_03',
+  thumb: ['DEF-palm_00_R_019', 'DEF-thumb_01_R_020', 'DEF-thumb_02_R_021', 'DEF-thumb_03_R_022'],
+  digits: [
+    ['DEF-palm_01_R_04', 'DEF-index_01_R_05', 'DEF-index_02_R_06', 'DEF-index_03_R_07'],
+    ['DEF-palm_02_R_08', 'DEF-middle_01_R_09', 'DEF-middle_02_R_010', 'DEF-middle_03_R_011'],
+    ['DEF-palm_03_R_012', 'DEF-ring_01_R_013', 'DEF-ring_02_R_00', 'DEF-ring_03_R_014'],
+    ['DEF-palm_04_R_015', 'DEF-pinky_01_R_016', 'DEF-pinky_02_R_017', 'DEF-pinky_03_R_018'],
+  ],
+  // the farthest vertex skinned to each .03 bone, along +Y (thumb 27.6, index
+  // 21.5, middle 23.0, ring 21.2, little 19.4 mm), less the pad's half thickness there
+  tipLocal: {
+    'DEF-thumb_03_R_022': [0, 0.0201, 0],
+    'DEF-index_03_R_07': [0, 0.0155, 0],
+    'DEF-middle_03_R_011': [0, 0.0165, 0],
+    'DEF-ring_03_R_014': [0, 0.0152, 0],
+    'DEF-pinky_03_R_018': [0, 0.0136, 0],
+  },
+  baseScale: 1,
+  turn: new THREE.Quaternion(),
+  boneAxis: Y,
+  lateralAxis: new THREE.Vector3(-1, 0, 0),
+  forearm: ['DEF-forearm_R_01', 'DEF-forearm_001_R_02'],
+  // its thumb is short for the robot's reach: the whole remainder goes to the knuckle (see tests/humanhand.test.ts)
+  knuckleShift: [0.75, 1, 1, 1, 1],
+};
+
+export const HAND_MODELS = { human: HUMAN_1, human2: HUMAN_2 } as const;
+
 const T_BASE = (() => {
   const b = thumbBase(THUMB);
   return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().set(b[0], b[1], b[2], 0, b[3], b[4], b[5], 0, b[6], b[7], b[8], 0, 0, 0, 0, 1));
@@ -117,6 +206,8 @@ interface Chain {
 }
 
 export interface HumanCalibration {
+  /** the model these constants are for */
+  profile: HandModelProfile;
   scale: number;
   /** the model's origin in the canonical hand frame (m) */
   offset: THREE.Vector3;
@@ -136,19 +227,21 @@ function worldQuat(o: THREE.Object3D, upTo: THREE.Object3D) {
   return q;
 }
 
-/** M: bone-local → robot segment-local, from the bone's axis (+X) and its joint's flexion axis (model space) */
-function bindFrame(boneWorld: THREE.Quaternion, axisModel: THREE.Vector3): THREE.Quaternion {
+/** M: bone-local → robot segment-local, from the bone's axis (u: +X for the first model) and its joint's flexion axis (model space) */
+function bindFrame(boneWorld: THREE.Quaternion, axisModel: THREE.Vector3, u: THREE.Vector3): THREE.Quaternion {
   const a = axisModel.clone().applyQuaternion(boneWorld.clone().invert());
-  a.addScaledVector(X, -a.dot(X)).normalize();
-  const w = X.clone().cross(a);
+  a.addScaledVector(u, -a.dot(u)).normalize();
+  const w = u.clone().cross(a);
   // columns: bone-local frame (u, a, w); target: (-Z, -X, +Y) in the segment frame
-  const B = new THREE.Matrix4().makeBasis(X, a, w);
+  const B = new THREE.Matrix4().makeBasis(u, a, w);
   const T = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, -1), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 1, 0));
   return new THREE.Quaternion().setFromRotationMatrix(T.multiply(B.transpose()));
 }
 
 /** read the bind pose of a (right-hand) model and work out the constants; pure (the template is not changed) */
-export function calibrate(template: THREE.Object3D): HumanCalibration {
+export function calibrate(template: THREE.Object3D, profile: HandModelProfile = HUMAN_1): HumanCalibration {
+  const F = profile.turn;
+  const U = profile.boneAxis;
   const node = (n: string) => {
     const o = template.getObjectByName(n);
     if (!o) throw new Error(`human hand model is missing bone ${n}`);
@@ -156,7 +249,7 @@ export function calibrate(template: THREE.Object3D): HumanCalibration {
   };
   template.updateMatrixWorld(true);
   const model = template;
-  const dir = (n: string) => X.clone().applyQuaternion(worldQuat(node(n), model.parent ?? model)).normalize();
+  const dir = (n: string) => U.clone().applyQuaternion(worldQuat(node(n), model.parent ?? model)).normalize();
   const chain = (names: readonly string[]): Chain => {
     const [meta, b0, b1, b2] = names;
     const d = [dir(b0), dir(b1), dir(b2)];
@@ -164,12 +257,12 @@ export function calibrate(template: THREE.Object3D): HumanCalibration {
       const c = d[i].clone().cross(d[j]);
       return c.length() > 0.05 ? c.normalize() : fallback;
     };
-    // the model's lateral axis (toward the thumb, model +X), as a fallback for a straight joint
-    const lateral = X.clone();
+    // the model's lateral axis (for the first model toward the thumb, model +X), as a fallback for a straight joint
+    const lateral = profile.lateralAxis.clone();
     const a1 = ax(0, 1, lateral);
     const a2 = ax(1, 2, a1);
     const axes = [a1, a2, a2];
-    const M = [b0, b1, b2].map((n, k) => bindFrame(worldQuat(node(n), model.parent ?? model), axes[k]));
+    const M = [b0, b1, b2].map((n, k) => bindFrame(worldQuat(node(n), model.parent ?? model), axes[k], U));
     const metaWorld = worldQuat(node(meta), model.parent ?? model);
     // local(Base) = metaWorld⁻¹ · F⁻¹ · R0 · M0
     const pre = metaWorld.clone().invert().multiply(F.clone().invert());
@@ -181,21 +274,22 @@ export function calibrate(template: THREE.Object3D): HumanCalibration {
       Minv: M.map((q) => q.clone().invert()),
       bindPos: node(b0).position.clone(),
       pos: node(b0).position.clone(),
-      tip: new THREE.Vector3(...TIP_LOCAL[b2]),
+      tip: new THREE.Vector3(...profile.tipLocal[b2]),
       p0: new THREE.Vector3(),
       m0: new THREE.Vector3(),
       metaBind: node(meta).quaternion.clone(),
       K: F.clone().multiply(metaWorld),
       Kinv: F.clone().multiply(metaWorld).invert(),
-      len: [node(b1).position.length(), node(b2).position.length(), new THREE.Vector3(...TIP_LOCAL[b2]).length()],
+      len: [node(b1).position.length(), node(b2).position.length(), new THREE.Vector3(...profile.tipLocal[b2]).length()],
     };
   };
   const cal: HumanCalibration = {
-    scale: BASE_SCALE,
+    profile,
+    scale: profile.baseScale,
     offset: new THREE.Vector3(),
     moved: [0, 0, 0, 0, 0],
     retarget: false,
-    chains: [chain(THUMB_BONES), ...DIGITS.map((d) => chain(d))],
+    chains: [chain(profile.thumb), ...profile.digits.map((d) => chain(d))],
   };
   // rest tips with the plain model, in the canonical frame (metres)
   const restPose = {
@@ -212,7 +306,7 @@ export function calibrate(template: THREE.Object3D): HumanCalibration {
   // scale: the index-to-little tip spread at rest (REST_FINGER_POSES) equals the robot's (REST_TIPS)
   let tips = probe(cal, restPose);
   const robotSpread = REST_TIPS[5][0] - REST_TIPS[2][0];
-  cal.scale = BASE_SCALE * (robotSpread / (tips[4].x - tips[1].x));
+  cal.scale = profile.baseScale * (robotSpread / (tips[4].x - tips[1].x));
   // the contact pose: the robot's own IK for each rest tip moved by CONTACT
   const at = (f: number): V3 => [REST_TIPS[f][0] + CONTACT[f - 1][0], REST_TIPS[f][1] + CONTACT[f - 1][1], REST_TIPS[f][2] + CONTACT[f - 1][2]];
   const contactPose = { ...restPose, fingers: FINGERS.map((_, i) => solveFinger(i, at(i + 2))), thumb: solveThumb(at(1)) } as unknown as HandPose;
@@ -224,11 +318,11 @@ export function calibrate(template: THREE.Object3D): HumanCalibration {
   cal.offset.copy(mean.multiplyScalar(1 / 5));
   cal.chains.forEach((c, i) => {
     const delta = want[i].clone().sub(tips[i]).sub(cal.offset); // canonical frame, metres
-    cal.moved[i] = delta.length() * KNUCKLE_SHIFT[i];
+    cal.moved[i] = delta.length() * profile.knuckleShift[i];
     // into the meta bone's frame, model units: metaWorld⁻¹ · F⁻¹ · delta / scale
     const metaWorld = worldQuat(node(c.meta), model.parent ?? model);
     const local = delta.clone().applyQuaternion(F.clone().invert()).applyQuaternion(metaWorld.invert()).multiplyScalar(1 / cal.scale);
-    c.pos.copy(c.bindPos).add(local.multiplyScalar(KNUCKLE_SHIFT[i]));
+    c.pos.copy(c.bindPos).add(local.multiplyScalar(profile.knuckleShift[i]));
     c.len = [c.len[0] * cal.scale, c.len[1] * cal.scale, c.len[2] * cal.scale];
   });
   // each Base joint in the canonical frame (the meta bones never move)
@@ -367,7 +461,9 @@ export class HumanHandRig implements HandView {
     this.frame.add(model);
     const L = hand === 'L';
     this.frame.position.set(L ? -cal.offset.x : cal.offset.x, cal.offset.y, cal.offset.z);
-    this.frame.quaternion.copy(F); // a half turn about Y is its own mirror
+    // the model's turn into the canonical frame, the same for both hands: it
+    // must be its own mirror (the first model's half turn about Y; the second's identity)
+    this.frame.quaternion.copy(cal.profile.turn);
     this.frame.scale.setScalar(cal.scale);
     model.traverse((o) => {
       if (o.name) this.node[o.name] = o;
@@ -583,7 +679,35 @@ function retarget(base: THREE.Quaternion, thumb: boolean, turn: number, c: Chain
 }
 
 /** both hands from the loaded scene: calibrated once on the right hand, the left a baked mirror */
-export function makeHumanHands(scene: THREE.Object3D): Record<Hand, HumanHandRig> {
-  const cal = calibrate(scene);
+export function makeHumanHands(scene: THREE.Object3D, profile: HandModelProfile = HUMAN_1): Record<Hand, HumanHandRig> {
+  const cal = calibrate(scene, profile);
   return { R: new HumanHandRig(cloneSkinned(scene), 'R', cal), L: new HumanHandRig(cloneSkinned(scene), 'L', cal) };
+}
+
+/**
+ * Human 2's warm emissive (the spec's cap: 0.06 if it glows in dark presets)
+ */
+export const HUMAN2_EMISSIVE_INTENSITY = 0.1;
+/** Human 2's env map intensity (humanEnv applies 1 to the human hands) */
+export const HUMAN2_ENV_INTENSITY = 1.8;
+
+/**
+ * Human 2's look (Designer spec, 22:18), applied after load to Human 2's
+ * materials only; Human 1 and the robot are untouched.
+ */
+export function applyHuman2Look(h: HumanHandRig) {
+  for (const mat of h.surfaceMaterials) {
+    const m = mat as THREE.MeshPhysicalMaterial;
+    m.metalness = 0;
+    m.metalnessMap = null;
+    m.roughness = 0.6;
+    m.color.setRGB(1.3, 1.18, 1.08);
+    m.aoMapIntensity = 0.45;
+    m.normalScale.set(0.8, 0.8);
+    m.specularIntensity = 0.5;
+    m.ior = 1.4;
+    m.sheen = 0;
+    m.emissive.set(0x5a2a1c);
+    m.emissiveIntensity = HUMAN2_EMISSIVE_INTENSITY;
+  }
 }
