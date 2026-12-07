@@ -1,13 +1,12 @@
 // Turns the downloaded human hand (Sketchfab "First Person Hand - VR Ready",
 // glTF + bin + 4k PNGs, not committed) into the app's assets, without Blender:
-//   public/assets/human_hand*.glb    KTX2 and WebP, high and low tier: see
+//   public/assets/human_hand*.glb    WebP, high and low tier: see
 //                                    tools/human-hand-variants.mjs
 // The OpenSceneGraph/Sketchfab wrapper nodes (whose rotations cancel), the
 // cameras and the animation are dropped; the skeleton (Wrist_00 and its 21
 // bones, centimetres, bones along +X) and the skinned mesh go to the scene root.
-// Only core glTF plus EXT_texture_webp (WebP files) or KHR_texture_basisu (KTX2
-// files, read with three's KTX2Loader) remain.
-// Usage: KTX=/path/to/ktx node tools/process-human-hand.mjs [model dir]
+// Only core glTF plus EXT_texture_webp remain.
+// Usage: node tools/process-human-hand.mjs [model dir]
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { dedup, prune } from '@gltf-transform/functions';

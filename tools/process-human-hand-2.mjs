@@ -1,6 +1,6 @@
 // Turns the second human hand model (glTF + bin, a mirrored pair of hands
 // with sleeved forearms, not committed) into the app's assets, without Blender:
-//   public/assets/human_hand_2*.glb    KTX2 and WebP, high and low tier: see
+//   public/assets/human_hand_2*.glb    WebP, high and low tier: see
 //                                      tools/human-hand-variants.mjs
 // Kept: the right hand (.R joints, with its forearm and sleeve; the left is
 // baked from it at load, as for the first model), in metres, already in the
@@ -14,9 +14,9 @@
 //
 // Textures: the model's five 4096² maps (images/Albedo.png,
 // Roughness.png_metalrough.png, Normal.png, AO.png, Specular.png_specular.png
-// beside the .gltf), resized and re-encoded as KTX2 and WebP. The specular map's alpha
+// beside the .gltf), resized and re-encoded as WebP. The specular map's alpha
 // (KHR_materials_specular, strength up to 0.15 × 0.5) is kept.
-// Usage: KTX=/path/to/ktx node tools/process-human-hand-2.mjs [model dir]
+// Usage: node tools/process-human-hand-2.mjs [model dir]
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { compactPrimitive, dedup, prune } from '@gltf-transform/functions';

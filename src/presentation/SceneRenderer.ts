@@ -3,7 +3,6 @@
 // knows nothing about music.
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
-import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { TIP_RADIUS } from '../core/handGeometry';
 import type { Hand } from '../core/types';
 import type { FrameState } from '../performance/PerformanceTimeline';
@@ -11,7 +10,7 @@ import type { CameraState } from './CinematicCamera';
 import { Environment, DEFAULT_LIGHTS, WINDOW, WINDOW_BARS, type LightSettings } from './Environment';
 import { HandRig } from './HandRig';
 import type { HandKind, HandTier, HandView } from './HandView';
-import { HAND_LIGHT, HAND_MODELS, HUMAN_ENV_INTENSITY, applyHumanLook, handFillFade, makeHumanHands, type HandLightUniforms, type HumanHandRig } from './HumanHandRig';
+import { HAND_LIGHT, HAND_MODELS, HUMAN_ENV_INTENSITY, applyHumanLook, handFill, makeHumanHands, type HandFillGate, type HandLightUniforms, type HumanHandRig } from './HumanHandRig';
 import { MIRROR_UNIFORMS, applyPalette, createPalette, type Palette } from './materials';
 import { SHARED_UNIFORMS as SHARED } from './shaderPatch';
 import { LightProbeGenerator } from 'three/addons/lights/LightProbeGenerator.js';
@@ -271,8 +270,8 @@ export class SceneRenderer {
 
   /**
    * Robot or human hands (two human models). Each human model is loaded the
-   * first time it is chosen, in the given tier (HandModelProfile.assets: KTX2,
-   * or WebP where KTX2 is unsupported or fails), then kept. Visual
+   * first time it is chosen, in the given tier (HandModelProfile.assets: WebP,
+   * 2048² full mesh or 1024² with the ~50% LOD), then kept. Visual
    * only: the performance and its state hash do not depend on it. Motion blur
    * follows the skinned fingers too (each mesh's bones at the shutter's start,
    * userData.prevBones).
@@ -295,17 +294,8 @@ export class SceneRenderer {
   }
 
   private async loadHuman(kind: 'human' | 'human2', tier: HandTier) {
+    const g = await this.fetchGltf(kind, tier, HAND_MODELS[kind].assets[tier]);
     const profile = HAND_MODELS[kind];
-    const asset = profile.assets[tier];
-    const ktx2 = this.ktx2();
-    let g: GLTF | null = null;
-    if (ktx2)
-      try {
-        g = await this.fetchGltf(kind, tier, asset.ktx2, ktx2);
-      } catch (e) {
-        console.warn('KTX2 hand model unavailable, loading the WebP one', e);
-      }
-    g ??= await this.fetchGltf(kind, tier, asset.webp, null);
     const hands = makeHumanHands(g.scene, profile);
     this.humanHands[kind] = hands;
     this.handLight.set(hands.L, applyHumanLook(hands.L, kind));
@@ -313,64 +303,39 @@ export class SceneRenderer {
     this.humanEnv();
   }
 
-  /** what each human model's load took (file, size, fetch and parse/transcode ms): for measuring, not used */
+  /** what each human model's load took (file, size, fetch and parse ms): for measuring, not used */
   readonly humanLoadInfo: Partial<Record<'human' | 'human2', { file: string; tier: HandTier; bytes: number; fetchMs: number; parseMs: number }>> = {};
 
-  private async fetchGltf(kind: 'human' | 'human2', tier: HandTier, name: string, ktx2: KTX2Loader | null): Promise<GLTF> {
+  private async fetchGltf(kind: 'human' | 'human2', tier: HandTier, name: string): Promise<GLTF> {
     const url = `${this.assetBase}assets/${name}.glb`;
     const t0 = performance.now();
     const r = await fetch(url);
     if (!r.ok) throw new Error(`${r.status} ${url}`);
     const buf = await r.arrayBuffer();
     const t1 = performance.now();
-    const loader = new GLTFLoader();
-    if (ktx2) loader.setKTX2Loader(ktx2);
-    const g = await loader.parseAsync(buf, url.slice(0, url.lastIndexOf('/') + 1));
+    const g = await new GLTFLoader().parseAsync(buf, url.slice(0, url.lastIndexOf('/') + 1));
     this.humanLoadInfo[kind] = { file: `${name}.glb`, tier, bytes: buf.byteLength, fetchMs: t1 - t0, parseMs: performance.now() - t1 };
     return g;
   }
-
-  private ktx2Loader: KTX2Loader | null | undefined;
 
   /** each human hand's key/rim uniforms (applyHumanLook) */
   private handLight = new Map<HumanHandRig, HandLightUniforms>();
   private wristPos = new THREE.Vector3();
 
-  /** the human hands' camera-attached key and rim: the style's key colour and fill, the sun's colour, faded with distance */
+  /** the camera the hands' fill follows (App sets it before each render): Follow/Macro 'close', 'free', else 'off' */
+  handFillGate: HandFillGate = 'off';
+
+  /** the human hands' camera-attached key and rim: the style's key colour (also the rim's) and fill, gated by the camera */
   private updateHandLight() {
     if (this.handKind === 'robot') return;
     const p = HAND_LIGHT[this.look.style] ?? HAND_LIGHT.golden;
     for (const h of [this.hands.L, this.hands.R] as HumanHandRig[]) {
       const u = this.handLight.get(h);
       if (!u) continue;
-      u.uHandFill.value = p.fill * handFillFade(this.camera.position.distanceTo(h.wristWorld(this.wristPos)));
-      u.uHandKey.value.setHex(p.key);
-      u.uHandRim.value.copy(this.env.lights.sun.color);
+      const d = this.handFillGate === 'free' ? this.camera.position.distanceTo(h.wristWorld(this.wristPos)) : 0;
+      u.uHandFill.value = handFill(this.handFillGate, p.fill, d);
+      u.uHandKey.value.setRGB(...p.key);
     }
-  }
-
-  /**
-   * three's KTX2Loader with the Basis transcoder from public/basis/, or null
-   * (then the WebP models are used) without WebAssembly or any GPU-compressed
-   * format to transcode to (uncompressed RGBA would cost more than WebP).
-   */
-  private ktx2(): KTX2Loader | null {
-    if (this.ktx2Loader !== undefined) return this.ktx2Loader;
-    let l: KTX2Loader | null = null;
-    try {
-      if (typeof WebAssembly === 'object') {
-        l = new KTX2Loader().setTranscoderPath(`${this.assetBase}basis/`).detectSupport(this.renderer);
-        const c = l.workerConfig;
-        if (!(c.astcSupported || c.etc2Supported || c.bptcSupported || c.dxtSupported || c.etc1Supported || c.pvrtcSupported)) {
-          l.dispose();
-          l = null;
-        }
-      }
-    } catch (e) {
-      console.warn('KTX2 unsupported', e);
-      l = null;
-    }
-    return (this.ktx2Loader = l);
   }
 
   /** the human hands' skin sees the same captured room as the robot's shell */

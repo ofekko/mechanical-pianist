@@ -100,19 +100,10 @@ const F = new THREE.Quaternion().setFromAxisAngle(Y, Math.PI);
  * from the bind pose (calibrate), so only the axis each bone runs along and a
  * lateral fallback (for a joint straight at bind) are given here.
  */
-export interface HandAsset {
-  readonly ktx2: string;
-  readonly webp: string;
-}
-
 export interface HandModelProfile {
   readonly id: 'human' | 'human2';
-  /**
-   * public/assets/<name>.glb per tier (handTier): ktx2 = KTX2/Basis textures
-   * (high: 2048², full mesh; low: 1024², the ~50% LOD); webp = the WebP fallback
-   * (high: 2048²; low: 1024², full mesh) for no KTX2 support or a failed load
-   */
-  readonly assets: { readonly high: HandAsset; readonly low: HandAsset };
+  /** public/assets/<name>.glb per tier (handTier): high = 2048² WebP, full mesh; low = 1024² WebP, the ~50% LOD */
+  readonly assets: { readonly high: string; readonly low: string };
   /** the wrist bone (the palm's) */
   readonly wrist: string;
   /** thumb: meta, Base, Middle, End */
@@ -138,7 +129,7 @@ export interface HandModelProfile {
 /** "First Person Hand - VR Ready": centimetres, bones along +X, fingers along +Z, the thumb at +X */
 export const HUMAN_1: HandModelProfile = {
   id: 'human',
-  assets: { high: { ktx2: 'human_hand.ktx2', webp: 'human_hand' }, low: { ktx2: 'human_hand_low.ktx2', webp: 'human_hand_1k' } },
+  assets: { high: 'human_hand', low: 'human_hand_low' },
   wrist: 'Wrist_00',
   thumb: THUMB_BONES,
   digits: DIGITS,
@@ -160,7 +151,7 @@ export const HUMAN_1: HandModelProfile = {
  */
 export const HUMAN_2: HandModelProfile = {
   id: 'human2',
-  assets: { high: { ktx2: 'human_hand_2.ktx2', webp: 'human_hand_2' }, low: { ktx2: 'human_hand_2_low.ktx2', webp: 'human_hand_2_1k' } },
+  assets: { high: 'human_hand_2', low: 'human_hand_2_low' },
   wrist: 'DEF-hand_R_03',
   thumb: ['DEF-palm_00_R_019', 'DEF-thumb_01_R_020', 'DEF-thumb_02_R_021', 'DEF-thumb_03_R_022'],
   digits: [
@@ -743,11 +734,13 @@ export function makeHumanHands(scene: THREE.Object3D, profile: HandModelProfile 
 }
 
 /**
- * The human hands' skin (Designer spec P3, 23:06), both models: Human 1's
- * material matched to Human 2's, plus a camera-attached soft key and rim
- * added to the lit colour (before the grade), per hand, faded out with the
- * camera's distance to the hand (overhead and wide shots unchanged).
- * The robot and the piano never use these materials.
+ * The human hands' skin (Designer spec P3, final revision 8 Dec): both models
+ * get the same material values (Human 1's colour matched to Human 2's), plus a
+ * camera-attached soft key and rim added to the lit colour (before the grade).
+ * The fill is on for the Follow and Macro cameras, off for every other camera
+ * (overhead, the director's shots, held shots), and in the free camera fades
+ * with the camera's distance to the hand. The robot and the piano never use
+ * these materials.
  */
 export const HUMAN_EMISSIVE = 0x3a2a24;
 export const HUMAN_EMISSIVE_INTENSITY = 0.05;
@@ -764,25 +757,38 @@ export const HUMAN_COLOR: Record<'human' | 'human2', readonly [number, number, n
   human: [0.9, 0.8, 0.8],
   human2: [1.3, 1.18, 1.08],
 };
-/** per visual style: the key's colour and the fill's strength (uHandFill before the distance fade) */
-export const HAND_LIGHT: Record<string, { readonly key: number; readonly fill: number }> = {
-  golden: { key: 0xfff0e2, fill: 1.0 },
-  studio: { key: 0xffffff, fill: 0.6 },
-  faded: { key: 0xfff3e8, fill: 0.8 },
-  moonlight: { key: 0xdde6ff, fill: 0.7 },
-  noir: { key: 0xffffff, fill: 0.8 },
-  'noir-cyan': { key: 0xffffff, fill: 0.8 },
+/** the key term's gain per model (both hands of a model) */
+export const HAND_MODEL_GAIN: Record<'human' | 'human2', number> = { human: 1.0, human2: 1.35 };
+/** per visual style: the key's colour (linear) and the fill's strength (fill_p) */
+export const HAND_LIGHT: Record<string, { readonly key: readonly [number, number, number]; readonly fill: number }> = {
+  golden: { key: [0.62, 0.86, 1.0], fill: 2.2 },
+  studio: { key: [0.85, 0.95, 1.0], fill: 1.0 },
+  faded: { key: [0.9, 0.95, 1.0], fill: 1.1 },
+  moonlight: { key: [1.0, 0.95, 0.8], fill: 1.2 },
+  noir: { key: [1, 1, 1], fill: 2.0 },
+  'noir-cyan': { key: [1, 1, 1], fill: 2.0 },
 };
-/** the fill fades from full at 0.6 m to none at 1.2 m from the camera (GLSL smoothstep(1.2, 0.6, d)) */
-export const handFillFade = (d: number) => {
-  const x = Math.min(1, Math.max(0, (d - 1.2) / (0.6 - 1.2)));
-  return x * x * (3 - 2 * x);
+/** which camera is active, as far as the hands' fill is concerned */
+export type HandFillGate = 'close' | 'free' | 'off';
+const smoothstep = (e0: number, e1: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
+  return t * t * (3 - 2 * t);
 };
+/**
+ * uHandFill: fill_p for Follow and Macro ('close'), 0 for every other camera,
+ * and fill_p × smoothstep(0.75, 0.55, d) in the free camera (d = camera to the
+ * hand's wrist, m: full within 0.55 m, none beyond 0.75 m)
+ */
+export function handFill(gate: HandFillGate, fill: number, d: number) {
+  if (gate === 'close') return fill;
+  if (gate === 'free') return fill * smoothstep(0.75, 0.55, d);
+  return 0;
+}
 
 export interface HandLightUniforms {
   uHandFill: { value: number };
   uHandKey: { value: THREE.Color };
-  uHandRim: { value: THREE.Color };
+  uModelGain: { value: number };
 }
 
 const HAND_LIGHT_GLSL = /* glsl */ `
@@ -793,14 +799,19 @@ const HAND_LIGHT_GLSL = /* glsl */ `
     hAo = texture2D( aoMap, vAoMapUv ).r;
   #endif
   float hWrap = max( 0.0, ( dot( normal, normalize( vec3( -0.4, 0.5, 0.75 ) ) ) + 0.3 ) / 1.3 );
-  outgoingLight += hWrap * diffuseColor.rgb * mix( 1.0, hAo, 0.45 ) * uHandKey * 0.9 * uHandFill;
-  outgoingLight += pow( 1.0 - max( dot( normal, normalize( vViewPosition ) ), 0.0 ), 3.0 ) * 0.30 * uHandRim * uHandFill;
+  vec3 hDesat = mix( vec3( dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) ), diffuseColor.rgb, 0.6 );
+  outgoingLight += hWrap * hDesat * mix( 1.0, hAo, 0.45 ) * uHandKey * 0.9 * uHandFill * uModelGain;
+  outgoingLight += pow( 1.0 - max( dot( normal, normalize( vViewPosition ) ), 0.0 ), 3.0 ) * 0.20 * uHandKey * uHandFill;
 }
 #include <opaque_fragment>`;
 
 /** the skin spec on one hand's (own) materials; returns the uniforms the renderer sets each frame */
 export function applyHumanLook(h: HumanHandRig, kind: 'human' | 'human2'): HandLightUniforms {
-  const u: HandLightUniforms = { uHandFill: { value: 0 }, uHandKey: { value: new THREE.Color(1, 1, 1) }, uHandRim: { value: new THREE.Color(1, 1, 1) } };
+  const u: HandLightUniforms = {
+    uHandFill: { value: 0 },
+    uHandKey: { value: new THREE.Color(1, 1, 1) },
+    uModelGain: { value: HAND_MODEL_GAIN[kind] },
+  };
   for (const mat of h.ownMaterials()) {
     const m = mat as THREE.MeshPhysicalMaterial;
     m.metalness = 0;
@@ -817,7 +828,7 @@ export function applyHumanLook(h: HumanHandRig, kind: 'human' | 'human2'): HandL
     m.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, u);
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uHandFill;\nuniform vec3 uHandKey;\nuniform vec3 uHandRim;')
+        .replace('#include <common>', '#include <common>\nuniform float uHandFill;\nuniform vec3 uHandKey;\nuniform float uModelGain;')
         .replace('#include <opaque_fragment>', HAND_LIGHT_GLSL);
     };
     m.customProgramCacheKey = () => 'human-hand-light';

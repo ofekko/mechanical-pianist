@@ -20,35 +20,36 @@ const skin = (doc: Document) => {
 
 describe('human hand asset variants', () => {
   for (const profile of [HUMAN_1, HUMAN_2]) {
-    test(`${profile.id}: KTX2 high/low and their WebP fallbacks share one skeleton; low is ~50% of the triangles`, async () => {
-      const webp = await read(profile.assets.high.webp);
-      const ref = skin(webp);
-      const full = triangles(webp);
+    test(`${profile.id}: high (2048² WebP) and low (1024² WebP, ~50% of the triangles) share one skeleton`, async () => {
+      const high = await read(profile.assets.high);
+      const ref = skin(high);
+      const full = triangles(high);
       for (const tier of ['high', 'low'] as const) {
-        for (const name of [profile.assets[tier].ktx2, profile.assets[tier].webp]) {
-          const doc = await read(name);
-          expect(skin(doc)).toEqual(ref);
-          const ktx2 = name.endsWith('.ktx2');
-          const mimes = new Set(doc.getRoot().listTextures().map((t) => t.getMimeType()));
-          expect([...mimes]).toEqual([ktx2 ? 'image/ktx2' : 'image/webp']);
-          expect(doc.getRoot().listExtensionsRequired().map((e) => e.extensionName)).toContain(ktx2 ? 'KHR_texture_basisu' : 'EXT_texture_webp');
-          const tris = triangles(doc);
-          if (tier === 'low' && ktx2) expect(Math.abs(tris / full - 0.5)).toBeLessThan(0.02);
-          else expect(tris).toBe(full);
-          // every remaining vertex still fully skinned
-          for (const p of doc.getRoot().listMeshes().flatMap((m) => m.listPrimitives())) {
-            const w = p.getAttribute('WEIGHTS_0')!;
-            const v = [0, 0, 0, 0];
-            for (let i = 0; i < w.getCount(); i++) expect(Math.abs(w.getElement(i, v).reduce((a, b) => a + b, 0) - 1)).toBeLessThan(2e-3);
-          }
+        const doc = await read(profile.assets[tier]);
+        expect(skin(doc)).toEqual(ref);
+        const mimes = new Set(doc.getRoot().listTextures().map((t) => t.getMimeType()));
+        expect([...mimes]).toEqual(['image/webp']);
+        expect(doc.getRoot().listExtensionsRequired().map((e) => e.extensionName)).toContain('EXT_texture_webp');
+        for (const t of doc.getRoot().listTextures()) {
+          const [w, h] = t.getSize()!;
+          expect([w, h]).toEqual(tier === 'high' ? [2048, 2048] : [1024, 1024]);
+        }
+        const tris = triangles(doc);
+        if (tier === 'low') expect(Math.abs(tris / full - 0.5)).toBeLessThan(0.02);
+        else expect(tris).toBe(full);
+        // every remaining vertex still fully skinned
+        for (const p of doc.getRoot().listMeshes().flatMap((m) => m.listPrimitives())) {
+          const w = p.getAttribute('WEIGHTS_0')!;
+          const v = [0, 0, 0, 0];
+          for (let i = 0; i < w.getCount(); i++) expect(Math.abs(w.getElement(i, v).reduce((a, b) => a + b, 0) - 1)).toBeLessThan(2e-3);
         }
       }
     });
   }
 
-  test('the Basis transcoder is served from public/basis', () => {
-    expect(existsSync('public/basis/basis_transcoder.js')).toBe(true);
-    expect(existsSync('public/basis/basis_transcoder.wasm')).toBe(true);
+  test('no KTX2 assets or Basis transcoder in the repository', () => {
+    expect(existsSync('public/basis')).toBe(false);
+    for (const f of ['human_hand', 'human_hand_2']) for (const v of ['.ktx2.glb', '_low.ktx2.glb', '_1k.glb']) expect(existsSync(`public/assets/${f}${v}`)).toBe(false);
   });
 });
 

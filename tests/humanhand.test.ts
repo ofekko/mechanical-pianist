@@ -18,7 +18,7 @@ import type { Hand } from '../src/core/types';
 
 /** the processed asset's skeleton as three.js bones (no WebGL, no textures) */
 async function skeleton(profile: HandModelProfile = HUMAN_1): Promise<THREE.Object3D> {
-  const doc = await new NodeIO().registerExtensions(ALL_EXTENSIONS).read(`public/assets/${profile.assets.high.webp}.glb`);
+  const doc = await new NodeIO().registerExtensions(ALL_EXTENSIONS).read(`public/assets/${profile.assets.high}.glb`);
   const scene = new THREE.Group();
   const make = (n: ReturnType<typeof doc.getRoot>['listNodes'] extends () => (infer N)[] ? N : never): THREE.Object3D => {
     const o = new THREE.Bone();

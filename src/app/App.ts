@@ -742,6 +742,7 @@ export class App {
     this.view.camera.updateMatrixWorld();
     if (this.debug?.visible)
       this.debug.update(frame, this.piece.timeline.plan.hands, this.view.hands, this.view.camera, window.innerWidth, window.innerHeight);
+    this.view.handFillGate = this.camView === 'follow' || this.camView === 'macro' ? 'close' : this.camView === 'free' ? 'free' : 'off';
     this.view.render(cam, t);
     this.dirty = false;
   }
@@ -797,6 +798,7 @@ export class App {
     this.view.camera.position.copy(cam.position);
     this.view.camera.lookAt(cam.target);
     this.view.camera.updateMatrixWorld();
+    this.view.handFillGate = this.camView === 'follow' || this.camView === 'macro' ? 'close' : this.camView === 'free' ? 'free' : 'off';
     this.view.render(cam, t);
     this.dirty = false;
   }
