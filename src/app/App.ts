@@ -607,6 +607,7 @@ export class App {
       console.warn('human hands unavailable', e);
       this.hands = 'robot';
       await this.view.setHandKind('robot', false);
+      this.emit('hands-failed');
     }
     this.invalidate();
     this.emit('view');

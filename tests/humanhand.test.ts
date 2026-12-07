@@ -8,6 +8,9 @@ import { composePhrase, composeNocturne, midiBytes } from '../src/interpretation
 import { FINGERS, REST_FINGER_POSES, REST_THUMB_POSE, REST_TIPS, THUMB, fingerFK, thumbFK } from '../src/core/handGeometry';
 import { solveFinger, solveThumb } from '../src/performance/HandIK';
 import { CONTACT, HumanHandRig, calibrate, mirrorModel } from '../src/presentation/HumanHandRig';
+import { handCapsules, segmentDistance, type Capsule } from '../src/performance/HandCollision';
+import { readFileSync } from 'node:fs';
+import { defaultTrackSelection } from '../src/interpretation/MidiEngine';
 import { HANDS_KEY, loadHandsPref, resolveHandsPref } from '../src/presentation/HandView';
 import type { HandPose } from '../src/performance/HandPoser';
 import type { Hand } from '../src/core/types';
@@ -189,11 +192,66 @@ describe('human hand rig', { timeout: 120000 }, () => {
       console.log(`[human hand] ${name}: fingers on keys, human tip → planned target: max ${s.max.toFixed(1)} mm, p95 ${s.p95.toFixed(1)} mm, mean ${s.mean.toFixed(1)} mm (n ${s.n}; max per digit thumb..little ${perFinger.slice(1).map((x) => (x * 1000).toFixed(1)).join(' / ')}); robot tip → target max ${r.max.toFixed(1)} mean ${r.mean.toFixed(1)} mm; all fingers, human tip → robot tip: max ${a.max.toFixed(1)} mean ${a.mean.toFixed(1)} mm`);
       expect(s.n).toBeGreaterThan(50);
       // measured, not tuned to pass: see the log line; the bounds catch a regression
-      expect(s.mean).toBeLessThan(5);
-      expect(s.p95).toBeLessThan(10);
-      expect(s.max).toBeLessThan(30);
+      // phase 2 (retarget onto the robot's tip): under 8 mm everywhere
+      expect(s.mean).toBeLessThan(1.5);
+      expect(s.p95).toBeLessThan(4);
+      expect(s.max).toBeLessThan(8);
     });
   }
+
+  // close-hand clearance: the same capsule measure as the robot's (HandCollision), on the human joints
+  test('close hands (Raindrop, bars near the end): the human hands overlap no more than the robot\'s', async () => {
+    const tpl = await skeleton();
+    const cal = calibrate(tpl);
+    const rigs: Record<Hand, HumanHandRig> = { R: new HumanHandRig(tpl.clone(true), 'R', cal), L: new HumanHandRig(tpl.clone(true), 'L', cal) };
+    const parsed = readMidi(new Uint8Array(readFileSync('src/music/chopin-raindrop-prelude.mid')), 'raindrop.mid');
+    const full = buildScore(parsed, defaultTrackSelection(parsed.tracks));
+    const [a, b] = [218, 223];
+    const notes = full.notes.filter((n) => n.start >= a && n.start < b).map((n, id) => ({ ...n, id, start: n.start - a, end: Math.min(n.end, b) - a }));
+    const score = { ...full, notes, pedal: full.pedal.filter((p) => p.time >= a && p.time < b).map((p) => ({ ...p, time: p.time - a })), duration: b - a + 1 };
+    const { timeline: tl } = planChecked(score);
+    const P = (o: THREE.Object3D) => o.getWorldPosition(new THREE.Vector3()).toArray() as [number, number, number];
+    const human = (h: Hand, pose: HandPose): Capsule[] => {
+      const rig = rigs[h];
+      const robot = handCapsules(pose);
+      const out: Capsule[] = [];
+      const chains = [['ThumbBase_018', 'ThumbMiddle_019', 'ThumbEnd_020'], ['IndexBase_014', 'IndexMiddle_015', 'IndexEnd_016'], ['MiddleBase_010', 'MiddleMiddle_011', 'MiddleEnd_012'], ['RingBase_06', 'RingMiddle_07', 'RingEnd_08'], ['PinkyBase_02', 'PinkyMiddle_03', 'PinkyEnd_04']];
+      chains.forEach((names, i) => {
+        const pts = [...names.map((n) => P(rig.get(n))), rig.tipWorld(i, new THREE.Vector3()).toArray() as [number, number, number]];
+        for (let k = 0; k < 3; k++) out.push({ ...robot[i * 3 + k], a: pts[k], b: pts[k + 1] });
+      });
+      const wrist = P(rig.get('Wrist_00'));
+      for (const [j, n] of [[15, 'IndexBase_014'], [16, 'MiddleBase_010'], [17, 'PinkyBase_02']] as const) out.push({ ...robot[j], a: wrist, b: P(rig.get(n)) });
+      return out;
+    };
+    const overlap = (cl: Capsule[], cr: Capsule[]) => {
+      let d = -Infinity;
+      for (const x of cl) for (const y of cr) {
+        const e = x.r + y.r - segmentDistance(x.a, x.b, y.a, y.b);
+        if (e > d) { d = e; pair = `${x.part}${x.digit}-${y.part}${y.digit}`; }
+      }
+      return d;
+    };
+    let pair = '';
+    const pairs: Record<string, number> = {};
+    const st = { robot: { worst: -Infinity, deep: 0 }, human: { worst: -Infinity, deep: 0 }, n: 0, worse: 0 };
+    for (let t = 0; t < score.duration - 1; t += 1 / 30) {
+      const f = tl.evaluate(t);
+      rigs.L.apply(f.hands.L);
+      rigs.R.apply(f.hands.R);
+      const r = overlap(handCapsules(f.hands.L), handCapsules(f.hands.R));
+      const h = overlap(human('L', f.hands.L), human('R', f.hands.R));
+      st.n++;
+      st.robot.worst = Math.max(st.robot.worst, r);
+      st.human.worst = Math.max(st.human.worst, h);
+      if (r > 0.001) st.robot.deep++;
+      if (h > 0.001) st.human.deep++;
+      if (h > r + 0.001) { st.worse++; pairs[pair] = (pairs[pair] ?? 0) + 1; }
+    }
+    console.log(`[human hand] close hands (Raindrop 218-223 s, ${st.n} frames): deepest overlap robot ${(st.robot.worst * 1000).toFixed(1)} mm, human ${(st.human.worst * 1000).toFixed(1)} mm; frames overlapping > 1 mm robot ${st.robot.deep}, human ${st.human.deep}; frames where the human overlaps > 1 mm more than the robot: ${st.worse} ${JSON.stringify(pairs)}`);
+    expect(st.human.worst).toBeLessThanOrEqual(st.robot.worst + 0.0005);
+    expect(st.human.deep).toBeLessThanOrEqual(st.robot.deep);
+  });
 
   test('apply() allocates nothing: the pose is all preallocated quaternions (static check)', async () => {
     const src = (await import('node:fs')).readFileSync('src/presentation/HumanHandRig.ts', 'utf8');
