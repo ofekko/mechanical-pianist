@@ -1,5 +1,5 @@
-// The human hands: two models (public/assets/human_hand.glb, tools/process-human-hand.mjs;
-// human_hand_2.glb, tools/process-human-hand-2.mjs), one rig; what differs between
+// The human hands: two models (public/assets/human_hand*.glb, tools/process-human-hand.mjs;
+// human_hand_2*.glb, tools/process-human-hand-2.mjs; KTX2 and WebP, two tiers), one rig; what differs between
 // them is a HandModelProfile (HUMAN_1, the default, and HUMAN_2). Described below for the first:
 // the human hand, driven by the same HandPose as the robot (HandRig): the pipeline stays the
 // single source of truth (the retarget below only reads it), with no animation mixer.
@@ -29,7 +29,8 @@
 // toward the tip (within TURN_LIMIT of the robot's), the tip segment held at
 // the robot's total flexion, the two inner joints solved in closed form, and,
 // for a tip beyond the digit's reach (the robot's thumb is longer), the meta
-// bone turned about its origin (thumb opposition, up to META_TURN). The error
+// bone turned about its origin (thumb opposition, up to META_TURN), then, if
+// still short, the knuckle slid toward the tip (up to KNUCKLE_SLIDE). The error
 // left is measured in tests/humanhand.test.ts.
 //
 // The left hand is a mirrored clone baked at load (positions, normals and
@@ -99,10 +100,19 @@ const F = new THREE.Quaternion().setFromAxisAngle(Y, Math.PI);
  * from the bind pose (calibrate), so only the axis each bone runs along and a
  * lateral fallback (for a joint straight at bind) are given here.
  */
+export interface HandAsset {
+  readonly ktx2: string;
+  readonly webp: string;
+}
+
 export interface HandModelProfile {
   readonly id: 'human' | 'human2';
-  /** public/assets/<name>.glb: desktop high quality, and phones / medium / low */
-  readonly assets: { readonly high: string; readonly low: string };
+  /**
+   * public/assets/<name>.glb per tier (handTier): ktx2 = KTX2/Basis textures
+   * (high: 2048², full mesh; low: 1024², the ~50% LOD); webp = the WebP fallback
+   * (high: 2048²; low: 1024², full mesh) for no KTX2 support or a failed load
+   */
+  readonly assets: { readonly high: HandAsset; readonly low: HandAsset };
   /** the wrist bone (the palm's) */
   readonly wrist: string;
   /** thumb: meta, Base, Middle, End */
@@ -128,7 +138,7 @@ export interface HandModelProfile {
 /** "First Person Hand - VR Ready": centimetres, bones along +X, fingers along +Z, the thumb at +X */
 export const HUMAN_1: HandModelProfile = {
   id: 'human',
-  assets: { high: 'human_hand', low: 'human_hand_1k' },
+  assets: { high: { ktx2: 'human_hand.ktx2', webp: 'human_hand' }, low: { ktx2: 'human_hand_low.ktx2', webp: 'human_hand_1k' } },
   wrist: 'Wrist_00',
   thumb: THUMB_BONES,
   digits: DIGITS,
@@ -150,7 +160,7 @@ export const HUMAN_1: HandModelProfile = {
  */
 export const HUMAN_2: HandModelProfile = {
   id: 'human2',
-  assets: { high: 'human_hand_2', low: 'human_hand_2_1k' },
+  assets: { high: { ktx2: 'human_hand_2.ktx2', webp: 'human_hand_2' }, low: { ktx2: 'human_hand_2_low.ktx2', webp: 'human_hand_2_1k' } },
   wrist: 'DEF-hand_R_03',
   thumb: ['DEF-palm_00_R_019', 'DEF-thumb_01_R_020', 'DEF-thumb_02_R_021', 'DEF-thumb_03_R_022'],
   digits: [
@@ -432,6 +442,17 @@ const dv = new THREE.Vector3();
 const seg = new THREE.Vector3();
 /** the retargeted [turn (yaw or twist), a0, a1, a2] */
 const sol = [0, 0, 0, 0];
+const slide = new THREE.Vector3();
+const sl = new THREE.Vector3();
+/**
+ * Phase 3: the most the Base (knuckle) joint slides toward a tip still out of
+ * reach after the meta turn, metres (the robot's thumb is ~6–9 mm longer than
+ * either model's at full stretch; the slide keeps the tip inside the robot's
+ * capsules, the Architect's P2 debt, and costs no close-hand clearance)
+ */
+export const KNUCKLE_SLIDE = 0.006;
+/** the fraction of a digit's length it may stretch to before the meta turns and the knuckle slides (0.97 before phase 3) */
+export const REACH = 0.99;
 const wrapPi = (x: number) => x - 2 * Math.PI * Math.round(x / (2 * Math.PI));
 
 /** q ← S q S (the mirror x → -x), for the left hand */
@@ -493,6 +514,22 @@ export class HumanHandRig implements HandView {
     return this.materials;
   }
 
+  /** give this hand its own copies of the materials (both hands share the loaded ones), and return them */
+  ownMaterials(): readonly THREE.Material[] {
+    const copy = new Map(this.materials.map((m) => [m, m.clone()]));
+    this.root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.isMesh) mesh.material = Array.isArray(mesh.material) ? mesh.material.map((m) => copy.get(m) ?? m) : (copy.get(mesh.material) ?? mesh.material);
+    });
+    this.materials = [...copy.values()];
+    return this.materials;
+  }
+
+  /** the wrist's world position (the palm frame's origin); allocation-free */
+  wristWorld(out: THREE.Vector3) {
+    return this.palm.getWorldPosition(out);
+  }
+
   get(name: string) {
     return this.node[name];
   }
@@ -534,7 +571,6 @@ export class HumanHandRig implements HandView {
     const cs = this.cal.chains;
     for (let i = 0; i < 5; i++) {
       const c = cs[i];
-      const b = this.bones[i];
       let a0: number, a1: number, a2: number, turn: number;
       if (i === 0) {
         const t = p.thumb;
@@ -557,25 +593,36 @@ export class HumanHandRig implements HandView {
       }
       qm.identity();
       pe.copy(c.p0);
-      if (this.cal.retarget) {
-        reachFor(c);
-        retarget(qd, i === 0, turn, c, a0 + a1 + a2);
-        turn = sol[0];
-        a0 = sol[1];
-        a1 = sol[2];
-        a2 = sol[3];
+      slide.set(0, 0, 0);
+      if (!this.cal.retarget) {
+        this.poseDigit(i, turn, a0, a1, a2);
+        continue;
       }
-      qa.copy(qd).multiply(qb.setFromAxisAngle(i === 0 ? Z : Y, turn));
-      // flex(a) = rotX(-a)
-      qa.multiply(qb.setFromAxisAngle(X, -a0));
-      // the meta bone turned by qm (canonical): its local = bind · K⁻¹ · qm · K; the Base bone's pre then ends in qm⁻¹
-      this.metas[i].quaternion.copy(c.metaBind).multiply(qc.copy(c.Kinv).multiply(qm).multiply(c.K));
-      if (L) mirrorQ(this.metas[i].quaternion);
-      b[0].quaternion.copy(c.pre).multiply(qc.copy(qm).invert()).multiply(qa).multiply(c.M[0]);
-      b[1].quaternion.copy(c.Minv[0]).multiply(qc.setFromAxisAngle(X, -a1)).multiply(c.M[1]);
-      b[2].quaternion.copy(c.Minv[1]).multiply(qc.setFromAxisAngle(X, -a2)).multiply(c.M[2]);
-      if (L) for (let k = 0; k < 3; k++) mirrorQ(b[k].quaternion);
+      reachFor(c);
+      retarget(qd, i === 0, turn, c, a0 + a1 + a2);
+      this.poseDigit(i, sol[0], sol[1], sol[2], sol[3]);
     }
+  }
+
+  /** a digit's meta and three bones from the canonical angles (the meta turned by qm) */
+  private poseDigit(i: number, turn: number, a0: number, a1: number, a2: number) {
+    const L = this.hand === 'L';
+    const c = this.cal.chains[i];
+    const b = this.bones[i];
+    qa.copy(qd).multiply(qb.setFromAxisAngle(i === 0 ? Z : Y, turn));
+    // flex(a) = rotX(-a)
+    qa.multiply(qb.setFromAxisAngle(X, -a0));
+    // the meta bone turned by qm (canonical): its local = bind · K⁻¹ · qm · K; the Base bone's pre then ends in qm⁻¹
+    this.metas[i].quaternion.copy(c.metaBind).multiply(qc.copy(c.Kinv).multiply(qm).multiply(c.K));
+    if (L) mirrorQ(this.metas[i].quaternion);
+    b[0].quaternion.copy(c.pre).multiply(qc.copy(qm).invert()).multiply(qa).multiply(c.M[0]);
+    // the slide (canonical) in the turned meta bone's frame (canonical rotation qm · K), model units
+    sl.copy(slide).applyQuaternion(qc.copy(qm).multiply(c.K).invert()).multiplyScalar(1 / this.cal.scale);
+    b[0].position.copy(c.pos).add(sl);
+    if (L) b[0].position.x = -b[0].position.x;
+    b[1].quaternion.copy(c.Minv[0]).multiply(qc.setFromAxisAngle(X, -a1)).multiply(c.M[1]);
+    b[2].quaternion.copy(c.Minv[1]).multiply(qc.setFromAxisAngle(X, -a2)).multiply(c.M[2]);
+    if (L) for (let k = 0; k < 3; k++) mirrorQ(b[k].quaternion);
   }
 }
 
@@ -602,12 +649,23 @@ export const META_TURN = 0.35;
  * A tip the digit cannot reach from its Base joint (the robot's thumb and
  * little finger are longer) is reached by turning the meta bone about its own
  * origin, as a hand's metacarpals do: the least turn (up to META_TURN) that
- * brings the Base joint within 97% of the digit's length of the tip. Sets qm
- * and pe (the moved Base joint).
+ * brings the Base joint within REACH of the digit's length of the tip; then,
+ * if still short, the Base joint slides toward the tip by up to
+ * KNUCKLE_SLIDE. Sets qm, slide and pe (the moved Base joint).
  */
 function reachFor(c: Chain) {
-  const full = 0.97 * (c.len[0] + c.len[1] + c.len[2]);
+  const full = REACH * (c.len[0] + c.len[1] + c.len[2]);
   if (pe.distanceTo(tipT) <= full) return;
+  turnMeta(c, full);
+  // still short: the knuckle slides toward the tip, by at most KNUCKLE_SLIDE
+  const short = pe.distanceTo(tipT) - full;
+  if (short > 0 && KNUCKLE_SLIDE > 0) {
+    slide.copy(tipT).sub(pe).setLength(Math.min(KNUCKLE_SLIDE, short));
+    pe.add(slide);
+  }
+}
+
+function turnMeta(c: Chain, full: number) {
   u.copy(c.p0).sub(c.m0);
   dv.copy(tipT).sub(c.m0);
   const a = u.length();
@@ -685,29 +743,85 @@ export function makeHumanHands(scene: THREE.Object3D, profile: HandModelProfile 
 }
 
 /**
- * Human 2's warm emissive (the spec's cap: 0.06 if it glows in dark presets)
+ * The human hands' skin (Designer spec P3, 23:06), both models: Human 1's
+ * material matched to Human 2's, plus a camera-attached soft key and rim
+ * added to the lit colour (before the grade), per hand, faded out with the
+ * camera's distance to the hand (overhead and wide shots unchanged).
+ * The robot and the piano never use these materials.
  */
-export const HUMAN2_EMISSIVE_INTENSITY = 0.1;
-/** Human 2's env map intensity (humanEnv applies 1 to the human hands) */
-export const HUMAN2_ENV_INTENSITY = 1.8;
-
+export const HUMAN_EMISSIVE = 0x3a2a24;
+export const HUMAN_EMISSIVE_INTENSITY = 0.05;
+/** the human hands' env map intensity (humanEnv) */
+export const HUMAN_ENV_INTENSITY = 1.8;
 /**
- * Human 2's look (Designer spec, 22:18), applied after load to Human 2's
- * materials only; Human 1 and the robot are untouched.
+ * colour multipliers: Human 2's from the spec; Human 1's = (1.30, 1.18, 1.08) ×
+ * (Human 2's mean albedo / Human 1's), per channel, clamped to 0.8–1.6. The
+ * means are linear, over the texels the UVs cover, of the 2048² maps
+ * (H1 0.3317 0.1595 0.1319, H2 0.2297 0.0823 0.0446; ratio 0.693 0.516 0.338;
+ * unclamped 0.900 0.609 0.365).
  */
-export function applyHuman2Look(h: HumanHandRig) {
-  for (const mat of h.surfaceMaterials) {
+export const HUMAN_COLOR: Record<'human' | 'human2', readonly [number, number, number]> = {
+  human: [0.9, 0.8, 0.8],
+  human2: [1.3, 1.18, 1.08],
+};
+/** per visual style: the key's colour and the fill's strength (uHandFill before the distance fade) */
+export const HAND_LIGHT: Record<string, { readonly key: number; readonly fill: number }> = {
+  golden: { key: 0xfff0e2, fill: 1.0 },
+  studio: { key: 0xffffff, fill: 0.6 },
+  faded: { key: 0xfff3e8, fill: 0.8 },
+  moonlight: { key: 0xdde6ff, fill: 0.7 },
+  noir: { key: 0xffffff, fill: 0.8 },
+  'noir-cyan': { key: 0xffffff, fill: 0.8 },
+};
+/** the fill fades from full at 0.6 m to none at 1.2 m from the camera (GLSL smoothstep(1.2, 0.6, d)) */
+export const handFillFade = (d: number) => {
+  const x = Math.min(1, Math.max(0, (d - 1.2) / (0.6 - 1.2)));
+  return x * x * (3 - 2 * x);
+};
+
+export interface HandLightUniforms {
+  uHandFill: { value: number };
+  uHandKey: { value: THREE.Color };
+  uHandRim: { value: THREE.Color };
+}
+
+const HAND_LIGHT_GLSL = /* glsl */ `
+{
+  // camera-attached soft key (view space) and rim, before the grade
+  float hAo = 1.0;
+  #ifdef USE_AOMAP
+    hAo = texture2D( aoMap, vAoMapUv ).r;
+  #endif
+  float hWrap = max( 0.0, ( dot( normal, normalize( vec3( -0.4, 0.5, 0.75 ) ) ) + 0.3 ) / 1.3 );
+  outgoingLight += hWrap * diffuseColor.rgb * mix( 1.0, hAo, 0.45 ) * uHandKey * 0.9 * uHandFill;
+  outgoingLight += pow( 1.0 - max( dot( normal, normalize( vViewPosition ) ), 0.0 ), 3.0 ) * 0.30 * uHandRim * uHandFill;
+}
+#include <opaque_fragment>`;
+
+/** the skin spec on one hand's (own) materials; returns the uniforms the renderer sets each frame */
+export function applyHumanLook(h: HumanHandRig, kind: 'human' | 'human2'): HandLightUniforms {
+  const u: HandLightUniforms = { uHandFill: { value: 0 }, uHandKey: { value: new THREE.Color(1, 1, 1) }, uHandRim: { value: new THREE.Color(1, 1, 1) } };
+  for (const mat of h.ownMaterials()) {
     const m = mat as THREE.MeshPhysicalMaterial;
     m.metalness = 0;
     m.metalnessMap = null;
     m.roughness = 0.6;
-    m.color.setRGB(1.3, 1.18, 1.08);
+    m.color.setRGB(...HUMAN_COLOR[kind]);
     m.aoMapIntensity = 0.45;
     m.normalScale.set(0.8, 0.8);
     m.specularIntensity = 0.5;
     m.ior = 1.4;
     m.sheen = 0;
-    m.emissive.set(0x5a2a1c);
-    m.emissiveIntensity = HUMAN2_EMISSIVE_INTENSITY;
+    m.emissive.set(HUMAN_EMISSIVE);
+    m.emissiveIntensity = HUMAN_EMISSIVE_INTENSITY;
+    m.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, u);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uHandFill;\nuniform vec3 uHandKey;\nuniform vec3 uHandRim;')
+        .replace('#include <opaque_fragment>', HAND_LIGHT_GLSL);
+    };
+    m.customProgramCacheKey = () => 'human-hand-light';
+    m.needsUpdate = true;
   }
+  return u;
 }

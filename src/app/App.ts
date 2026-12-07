@@ -13,7 +13,7 @@ import { CinematicCamera, DEFAULT_FRAMING, sameView, type CameraMode, type Camer
 import { DebugOverlay } from '../presentation/DebugOverlay';
 import { FreeCamera } from '../presentation/FreeCamera';
 import { FallingNotes, resolveNotesPref, saveNotesPref } from '../presentation/FallingNotes';
-import { resolveHandsPref, saveHandsPref, type HandKind } from '../presentation/HandView';
+import { DEFAULT_HANDS, handTier, resolveHandsPref, saveHandsPref, type HandKind } from '../presentation/HandView';
 import { loadColors, resetColors, saveColors, type HandColors } from '../presentation/noteColors';
 import { FreeCamInput } from '../ui/FreeCamInput';
 import { DEFAULT_LIGHTS, type LightSettings } from '../presentation/Environment';
@@ -98,7 +98,7 @@ export class App {
   readonly fallingNotes = new FallingNotes();
   notesOn = false;
   /** robot or human hands, Human or Human 2 (remembered; visual only: the performance is the same) */
-  hands: HandKind = 'robot';
+  hands: HandKind = DEFAULT_HANDS;
   /** the view the free camera was entered from (F goes back to it) */
   private freeFrom: CameraView = 'cinematic';
   /** during a video export in free mode: the pose it renders from, fixed at the start */
@@ -600,17 +600,23 @@ export class App {
   }
 
   private async applyHands() {
-    const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
-    const highRes = this.view.post.quality === 'high' && !touch;
+    const nav = typeof navigator !== 'undefined' ? (navigator as Navigator & { deviceMemory?: number }) : undefined;
+    const tier = handTier({
+      quality: this.view.post.quality,
+      coarse: typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches,
+      deviceMemory: nav?.deviceMemory,
+      cores: nav?.hardwareConcurrency || undefined,
+      param: this.params?.get('handtier'),
+    });
     try {
-      await this.view.setHandKind(this.hands, highRes);
+      await this.view.setHandKind(this.hands, tier);
     } catch (e) {
       console.warn('human hands unavailable', e);
       // Human 2 falls back to Human 1 (and, if that fails too, the robot)
       if (this.hands === 'human2') {
         this.hands = 'human';
         try {
-          await this.view.setHandKind('human', highRes);
+          await this.view.setHandKind('human', tier);
           this.emit('hands-failed-human2');
           this.invalidate();
           this.emit('view');
@@ -620,7 +626,7 @@ export class App {
         }
       }
       this.hands = 'robot';
-      await this.view.setHandKind('robot', false);
+      await this.view.setHandKind('robot', tier);
       this.emit('hands-failed');
     }
     this.invalidate();
