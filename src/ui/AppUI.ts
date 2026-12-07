@@ -298,6 +298,7 @@ export class AppUI {
     if (what === 'view' && this.drawer.classList.contains('open') && this.tab === 'camera') this.renderDrawer();
     this.library.refresh(what);
     if (what === 'hands-failed') this.toast('The human hands could not be loaded; showing the robot hands', 6000);
+    if (what === 'hands-failed-human2') this.toast('Human 2 could not be loaded; showing the human hands', 6000);
     if (what === 'quality') this.toast(`Quality lowered to ${this.app.view.post.quality} to keep playback smooth (change it under ⚙ → Camera)`, 6000);
     if (what === 'audio') {
       const s = this.app.audio.status;

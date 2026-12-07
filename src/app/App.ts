@@ -601,10 +601,24 @@ export class App {
 
   private async applyHands() {
     const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+    const highRes = this.view.post.quality === 'high' && !touch;
     try {
-      await this.view.setHandKind(this.hands, this.view.post.quality === 'high' && !touch);
+      await this.view.setHandKind(this.hands, highRes);
     } catch (e) {
       console.warn('human hands unavailable', e);
+      // Human 2 falls back to Human 1 (and, if that fails too, the robot)
+      if (this.hands === 'human2') {
+        this.hands = 'human';
+        try {
+          await this.view.setHandKind('human', highRes);
+          this.emit('hands-failed-human2');
+          this.invalidate();
+          this.emit('view');
+          return;
+        } catch (e2) {
+          console.warn('human hands unavailable', e2);
+        }
+      }
       this.hands = 'robot';
       await this.view.setHandKind('robot', false);
       this.emit('hands-failed');

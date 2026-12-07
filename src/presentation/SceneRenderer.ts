@@ -10,7 +10,7 @@ import type { CameraState } from './CinematicCamera';
 import { Environment, DEFAULT_LIGHTS, WINDOW, WINDOW_BARS, type LightSettings } from './Environment';
 import { HandRig } from './HandRig';
 import type { HandKind, HandView } from './HandView';
-import { HAND_MODELS, makeHumanHands, type HumanHandRig } from './HumanHandRig';
+import { HAND_MODELS, HUMAN2_ENV_INTENSITY, applyHuman2Look, makeHumanHands, type HumanHandRig } from './HumanHandRig';
 import { MIRROR_UNIFORMS, applyPalette, createPalette, type Palette } from './materials';
 import { SHARED_UNIFORMS as SHARED } from './shaderPatch';
 import { LightProbeGenerator } from 'three/addons/lights/LightProbeGenerator.js';
@@ -296,7 +296,9 @@ export class SceneRenderer {
   private async loadHuman(kind: 'human' | 'human2', highRes: boolean) {
     const profile = HAND_MODELS[kind];
     const g = await new GLTFLoader().loadAsync(`${this.assetBase}assets/${highRes ? profile.assets.high : profile.assets.low}.glb`);
-    this.humanHands[kind] = makeHumanHands(g.scene, profile);
+    const hands = makeHumanHands(g.scene, profile);
+    this.humanHands[kind] = hands;
+    if (kind === 'human2') for (const h of [hands.L, hands.R]) applyHuman2Look(h);
     this.humanEnv();
   }
 
@@ -307,7 +309,7 @@ export class SceneRenderer {
       for (const h of [hands.L, hands.R])
         for (const m of h.surfaceMaterials) {
           (m as THREE.MeshStandardMaterial).envMap = this.handEnv;
-          (m as THREE.MeshStandardMaterial).envMapIntensity = 1;
+          (m as THREE.MeshStandardMaterial).envMapIntensity = hands === this.humanHands.human2 ? HUMAN2_ENV_INTENSITY : 1;
           m.needsUpdate = true;
         }
   }

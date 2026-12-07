@@ -683,3 +683,31 @@ export function makeHumanHands(scene: THREE.Object3D, profile: HandModelProfile 
   const cal = calibrate(scene, profile);
   return { R: new HumanHandRig(cloneSkinned(scene), 'R', cal), L: new HumanHandRig(cloneSkinned(scene), 'L', cal) };
 }
+
+/**
+ * Human 2's warm emissive (the spec's cap: 0.06 if it glows in dark presets)
+ */
+export const HUMAN2_EMISSIVE_INTENSITY = 0.1;
+/** Human 2's env map intensity (humanEnv applies 1 to the human hands) */
+export const HUMAN2_ENV_INTENSITY = 1.8;
+
+/**
+ * Human 2's look (Designer spec, 22:18), applied after load to Human 2's
+ * materials only; Human 1 and the robot are untouched.
+ */
+export function applyHuman2Look(h: HumanHandRig) {
+  for (const mat of h.surfaceMaterials) {
+    const m = mat as THREE.MeshPhysicalMaterial;
+    m.metalness = 0;
+    m.metalnessMap = null;
+    m.roughness = 0.6;
+    m.color.setRGB(1.3, 1.18, 1.08);
+    m.aoMapIntensity = 0.45;
+    m.normalScale.set(0.8, 0.8);
+    m.specularIntensity = 0.5;
+    m.ior = 1.4;
+    m.sheen = 0;
+    m.emissive.set(0x5a2a1c);
+    m.emissiveIntensity = HUMAN2_EMISSIVE_INTENSITY;
+  }
+}
