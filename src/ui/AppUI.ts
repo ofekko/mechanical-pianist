@@ -67,6 +67,7 @@ export class AppUI {
   private freeBtn!: HTMLButtonElement;
   private resetBtn!: HTMLButtonElement;
   private notesBtn!: HTMLButtonElement;
+  private handsBtn!: HTMLButtonElement;
   /** the two hand colours beside the Notes button (while Notes is on; under 600 px they live in Settings → Notes) */
   private noteColors!: NoteColorControl;
   private drawerColors: NoteColorControl | null = null;
@@ -158,7 +159,13 @@ export class AppUI {
       this.toggleNotes();
     };
     this.noteColors = new NoteColorControl(this.app, 'bar');
-    mid.append(cams, this.openBtn, this.notesBtn, this.noteColors.root);
+    // robot or human hands (visual only; ?hands=human|robot; remembered)
+    this.handsBtn = el('button', 'pill hands-btn');
+    this.handsBtn.onclick = (e) => {
+      e.stopPropagation();
+      void this.app.setHands(this.app.hands === 'robot' ? 'human' : 'robot');
+    };
+    mid.append(cams, this.openBtn, this.notesBtn, this.noteColors.root, this.handsBtn);
     const right = el('div', 'group right');
     this.speedSel = el('select', 'speed');
     this.speedSel.title = 'Playback speed ([ and ])';
@@ -341,6 +348,13 @@ export class AppUI {
     this.notesBtn.classList.toggle('on', a.notesOn);
     this.notesBtn.setAttribute('aria-pressed', String(a.notesOn));
     this.noteColors.root.hidden = !a.notesOn;
+    const hk = a.hands === 'human' ? 'Human' : 'Robot';
+    if (this.handsBtn.dataset.kind !== hk) {
+      this.handsBtn.dataset.kind = hk;
+      this.handsBtn.textContent = `Hands: ${hk}`;
+      this.handsBtn.title = `Hands: ${hk} (click for ${hk === 'Human' ? 'the robot' : 'human hands'})`;
+      this.handsBtn.setAttribute('aria-label', `Hands: ${hk}. Switch to ${hk === 'Human' ? 'robot' : 'human'} hands`);
+    }
     this.noteColors.update();
     this.drawerColors?.update();
     if (this.drawerNotesSwitch) this.drawerNotesSwitch.checked = a.notesOn;

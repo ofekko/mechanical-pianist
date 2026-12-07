@@ -142,6 +142,7 @@ How it works (`src/live/`). A piece is planned ahead in one go; live playing is 
 | Play live (your MIDI keyboard, or the computer keyboard) | K, or Play live; then A–' and W–P as a piano, Z / X octave, C / V loudness, Space the pedal, 1–4 cameras, Esc to leave |
 | Open / close the piano (upper panel off: hammers, dampers, strings) | I, or Open piano on the bar |
 | Falling notes on / off | N, or Notes on the bar |
+| Robot or human hands | Hands on the bar (`?hands=human` / `?hands=robot`; remembered) |
 
 ## The library
 
@@ -247,6 +248,8 @@ The robot's dimensions live in `src/core/hand_spec.json`, read by the Blender bu
 
   **Falling notes** (N, or Notes on the bar; `?notes=1` / `?notes=0`; off by default, and remembered) draw a glowing bar for every note, falling from above the keyboard and landing on the **back edge** of its key (4.5 mm in from a white key's back end, 6.5 mm for a black key, on the key's dipped top) exactly as the hammer strikes (the note's onset, not the fingertip's contact), so the bar never sits on the fingers. A bar is an upright slab with rounded corners (3 mm radius, 6 mm thick, 80 % of a white key's width at the back, 85 % of a black key's, never shorter than 8 mm); its length is the note's notated length (0.4 m of bar per second, falling 0.8 m in the 2 s before the strike). Each bar has a hot white core and a coloured rim, a soft additive halo around it and a short flare at the landing (0.15 s), all bright enough to bloom; louder notes are brighter. **Colours follow the hand**: right hand blue (#6FA8FF, #3E6FD8 on black keys), left hand pink (#E0367A, #A82560 on black keys). The hand is a simple rule used only for the colour (`handOf` in `presentation/FallingNotes.ts`): when two or more of the selected tracks have notes, the tracks are ranked by mean pitch and the upper half is the right hand; otherwise notes from middle C (MIDI 60) up are the right hand and the rest the left. While the notes are on, two round swatches beside the Notes button (in ⚙ → Notes on phones) open the system colour picker for each hand; the black-key shade is derived (OKLCH lightness × 0.78, chroma × 0.95, same hue), Reset brings back the defaults, a hint appears when the two colours are too close in lightness, and the choice is remembered (`mechanical-pianist/falling-notes-colors`). The colours are visual only and never change the performance. The bars are ordinary objects in the room, so every camera sees them (the free camera and the view inside the piano too) and hands and the case hide them naturally. Each bar is a pure function of the performance time and of the key's current dip, so pausing, seeking, stepping and speed changes show exactly the right picture at once. They are not drawn while playing live yet.
 
+  **Human hands** (Hands on the bar, `?hands=human`; the robot stays the default) are a skinned human hand model posed by the same `HandPose` as the robot (`presentation/HumanHandRig.ts`): no second IK and no animation. Each finger bone is bound to the robot's matching segment, so flexion turns it about the joint's axis as measured in the model's bind pose, abduction and the thumb's swing and twist turn the base bones, and the palm takes the wrist rotation. The model's fingers are shorter than the robot's; a constant per finger, calibrated at a typical key-contact pose, moves each finger's base so the tips land where the robot's do, and `tests/humanhand.test.ts` measures what remains (a few millimetres on average while on a key). The left hand is a mirrored copy baked at load. The choice is visual only and does not change the performance. Motion blur and the film export see each hand move as a whole but not the fingers' curl.
+
   Camera drama adds slow push-ins at phrase peaks, rack focus between the hands and longer lenses to the continuous views. Stepping between held shots cuts, as the director does.
 * **`ShotDirector`** edits the piece like a concert film.
   * **Cutting:** every onset is a candidate cut, scored for attack strength, a breath before it, a bar line and a new bass note. A cut in the middle of a fast run is penalised. Dynamic programming chooses cuts that aim for shots of 6–9 s in calm passages and 3–5 s as the music builds. Each cut falls 50 ms before an attack, so the new shot sees it land.
@@ -328,6 +331,8 @@ pip install bpy==5.2.3      # Blender as a Python module
 npm run assets              # writes public/assets/robot_hand.glb and piano_case.glb
 ```
 
+The human hands (`public/assets/human_hand.glb`, 2048² textures, and `human_hand_1k.glb`, 1024², for phones and medium or low quality) are made from the downloaded model without Blender by `node tools/process-human-hand.mjs <model folder>` (gltf-transform and sharp: the Sketchfab/OpenSceneGraph wrapper nodes, cameras and animation dropped, WebP textures). The original model folder and its 4096² textures are not in the repository.
+
 Add `--preview out.png` to either script for a Cycles studio render. `tests/assets.test.ts` fails if the exported joints drift from `hand_spec.json`, so the model and the IK can never disagree. `tools/glb-to-json.cjs` converts a `.glb` into self-contained glTF JSON for hosts that do not serve binary glTF; the app tries the `.glb` first and otherwise decodes the JSON itself.
 
 ## Layout
@@ -358,4 +363,5 @@ tests/             vitest suites
 * [three.js](https://threejs.org), [@tonejs/midi](https://github.com/Tonejs/Midi), [mp4-muxer](https://github.com/Vanilagy/mp4-muxer).
 * The classical pieces are public-domain compositions, played from MIDI performances.
 * Fingering rules after R. Parncutt, J. A. Sloboda, E. F. Clarke, M. Raekallio and P. Desain, "An ergonomic model of keyboard fingering for melodic fragments", *Music Perception* 14 (1997).
+* Human hand: ["First Person Hand - VR Ready"](https://sketchfab.com/3d-models/first-person-hand-vr-ready-646ac6f3ae404edd988b34a989e92c5e) by POLYTRICITY ([@PolytricityLtd](https://sketchfab.com/PolytricityLtd)), from the Sketchfab Store under its royalty-free licence (cleared for this repository by the project; textures reduced and converted for the web). The listing is marked NoAI: the model may not be used in datasets for, in the development of, or as inputs to generative AI programs.
 * "Halloran & Vey" on the nameboard and "Vey Automata" on the robot's label are invented makers.

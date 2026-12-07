@@ -13,6 +13,7 @@ import { CinematicCamera, DEFAULT_FRAMING, sameView, type CameraMode, type Camer
 import { DebugOverlay } from '../presentation/DebugOverlay';
 import { FreeCamera } from '../presentation/FreeCamera';
 import { FallingNotes, resolveNotesPref, saveNotesPref } from '../presentation/FallingNotes';
+import { resolveHandsPref, saveHandsPref, type HandKind } from '../presentation/HandView';
 import { loadColors, resetColors, saveColors, type HandColors } from '../presentation/noteColors';
 import { FreeCamInput } from '../ui/FreeCamInput';
 import { DEFAULT_LIGHTS, type LightSettings } from '../presentation/Environment';
@@ -96,6 +97,8 @@ export class App {
   /** falling notes: the bars that land on the keys as the hammers strike (off by default; N, the Notes button, ?notes=) */
   readonly fallingNotes = new FallingNotes();
   notesOn = false;
+  /** robot or human hands (remembered; visual only: the performance is the same) */
+  hands: HandKind = 'robot';
   /** the view the free camera was entered from (F goes back to it) */
   private freeFrom: CameraView = 'cinematic';
   /** during a video export in free mode: the pose it renders from, fixed at the start */
@@ -119,6 +122,7 @@ export class App {
       if (!this.playing) this.renderNow();
     };
     this.notesOn = resolveNotesPref(this.params, storage());
+    this.hands = resolveHandsPref(this.params, storage());
     this.fallingNotes.setColors(loadColors(storage()));
     this.audio = new AudioEngine(import.meta.env.BASE_URL);
     this.audio.onStatus = () => this.emit('audio');
@@ -208,6 +212,10 @@ export class App {
     this.view.scene.add(this.fallingNotes.group);
     this.view.post.prepassHidden.push(this.fallingNotes.group);
     this.view.setLights(this.lights);
+    if (this.hands === 'human') {
+      onProgress?.(0.68, 'Fitting the hands');
+      await this.applyHands();
+    }
     onProgress?.(0.7, 'Interpreting the score');
     await this.loadPrebuilt();
     const id = this.params.get('demo') || this.params.get('piece') || DEFAULT_PIECE;
@@ -578,6 +586,28 @@ export class App {
       this.freeCam.stop();
     } else this.freeInput.releaseAll();
     this.canvas.classList.toggle('free-cam', free);
+    this.invalidate();
+    this.emit('view');
+  }
+
+  /** robot or human hands (remembered); not while a video is being exported */
+  async setHands(kind: HandKind) {
+    if (this.exporting || kind === this.hands) return;
+    this.hands = kind;
+    saveHandsPref(kind, storage());
+    this.emit('view');
+    await this.applyHands();
+  }
+
+  private async applyHands() {
+    const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+    try {
+      await this.view.setHandKind(this.hands, this.view.post.quality === 'high' && !touch);
+    } catch (e) {
+      console.warn('human hands unavailable', e);
+      this.hands = 'robot';
+      await this.view.setHandKind('robot', false);
+    }
     this.invalidate();
     this.emit('view');
   }
