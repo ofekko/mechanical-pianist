@@ -1,0 +1,32 @@
+loaded {"on":true,"drawn":{"bars":6,"halos":6,"flashes":0},"kids":3,"colors":{"L":"#e0367a","R":"#6fa8ff"}}
+strike white {"start":12.411628829166668,"midi":77,"shot":"Overhead, turning"} {"drawn":{"bars":6,"halos":6,"flashes":2}}
+strike black {"start":18.642716820833336,"midi":68,"shot":"fallback"} {"drawn":{"bars":4,"halos":4,"flashes":2}}
+style golden q=medium {"bars":6,"halos":6,"flashes":0,"glow":1}
+style noir q=medium {"bars":6,"halos":6,"flashes":0,"glow":0.9}
+style noir-cyan q=medium {"bars":6,"halos":6,"flashes":0,"glow":1.5}
+style moonlight q=medium {"bars":6,"halos":6,"flashes":0,"glow":1.6}
+style faded q=medium {"bars":6,"halos":6,"flashes":0,"glow":0.8}
+style studio q=medium {"bars":6,"halos":6,"flashes":0,"glow":1}
+style golden q=low {"bars":6,"halos":6,"flashes":0,"glow":1}
+style noir q=low {"bars":6,"halos":6,"flashes":0,"glow":0.9}
+style noir-cyan q=low {"bars":6,"halos":6,"flashes":0,"glow":1.5}
+style moonlight q=low {"bars":6,"halos":6,"flashes":0,"glow":1.6}
+style faded q=low {"bars":6,"halos":6,"flashes":0,"glow":0.8}
+style studio q=low {"bars":6,"halos":6,"flashes":0,"glow":1}
+ui defaults {"shown":true,"afterNotes":true,"notesBtn":{"w":83,"h":32,"x":671,"y":475,"cy":491},"swatches":[{"hit":{"w":44,"h":44,"x":763,"y":469,"cy":491},"dot":{"w":24,"h":24,"x":773,"y":473,"cy":485},"ring":"rgba(255, 255, 255, 0.25) 0px 0px 0px 1px","label":"Left hand note colour","type":"color","opacity":"0","cap":"L","capSize":"11px","capColor":"rgba(236, 228, 216, 0.62)","value":"#e0367a"},{"hit":{"w":44,"h":44,"x":815,"y":469,"cy":491},"dot":{"w":24,"h":24,"x":825,"y":473,"cy":485},"ring":"rgba(255, 255, 255, 0.25) 0px 0px 0px 1px","label":"Right hand note colour","type":"color","opacity":"0","cap":"R","capSize":"11px","capColor":"rgba(236, 228, 216, 0.62)","value":"#6fa8ff"}],"gap":"8px","reset":false,"hint":null,"stored":null}
+ui notes off {"on":false,"shown":false}
+ui custom (distinct) {"shown":true,"afterNotes":true,"notesBtn":{"w":83,"h":32,"x":645,"y":475,"cy":491},"swatches":[{"hit":{"w":44,"h":44,"x":737,"y":469,"cy":491},"dot":{"w":24,"h":24,"x":747,"y":473,"cy":485},"ring":"rgba(255, 255, 255, 0.25) 0px 0px 0px 1px","label":"Left hand note colour","type":"color","opacity":"0","cap":"L","capSize":"11px","capColor":"rgba(236, 228, 216, 0.62)","value":"#22c55e"},{"hit":{"w":44,"h":44,"x":789,"y":469,"cy":491},"dot":{"w":24,"h":24,"x":799,"y":473,"cy":485},"ring":"rgba(255, 255, 255, 0.25) 0px 0px 0px 1px","label":"Right hand note colour","type":"color","opacity":"0","cap":"R","capSize":"11px","capColor":"rgba(236, 228, 216, 0.62)","value":"#7c3aed"}],"gap":"8px","reset":true,"hint":null,"stored":"{\"L\":\"#22c55e\",\"R\":\"#7c3aed\"}"}
+ui custom {"shown":true,"afterNotes":true,"notesBtn":{"w":83,"h":32,"x":645,"y":460,"cy":476},"swatches":[{"hit":{"w":44,"h":44,"x":737,"y":440,"cy":462},"dot":{"w":24,"h":24,"x":747,"y":444,"cy":456},"ring":"rgba(255, 255, 255, 0.25) 0px 0px 0px 1px","label":"Left hand note colour","type":"color","opacity":"0","cap":"L","capSize":"11px","capColor":"rgba(236, 228, 216, 0.62)","value":"#22c55e"},{"hit":{"w":44,"h":44,"x":789,"y":440,"cy":462},"dot":{"w":24,"h":24,"x":799,"y":444,"cy":456},"ring":"rgba(255, 255, 255, 0.25) 0px 0px 0px 1px","label":"Right hand note colour","type":"color","opacity":"0","cap":"R","capSize":"11px","capColor":"rgba(236, 228, 216, 0.62)","value":"#f59e0b"}],"gap":"8px","reset":true,"hint":"Similar colours may be hard to tell apart","stored":"{\"L\":\"#22c55e\",\"R\":\"#f59e0b\"}"}
+rims custom ["Lw=#22c55e","Lb=#008e3e","Rw=#7c3aed","Rb=#5b01be"]
+stateHash unchanged by colours true fe366591 fe366591
+after reload {"L":"#22c55e","R":"#7c3aed"}
+similar null
+after reset {"colors":{"L":"#e0367a","R":"#6fa8ff"},"reset":false,"stored":null,"hint":null}
+corrupt json -> {"L":"#e0367a","R":"#6fa8ff"}
+desktop errors []
+phone bar swatches display none
+phone drawer notes {"tab":true,"control":true,"swatches":2,"sw":[[44,44],[44,44]],"toggle":true}
+phone errors []
+default (fresh profile, no param) {"on":false,"vis":false,"swatchHidden":true}
+{"shot":"Overhead, turning","drawn":{"bars":4,"halos":4,"flashes":2}}
+errors []

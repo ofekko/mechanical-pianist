@@ -16,6 +16,7 @@ import { ROOMS, type RoomId } from '../audio/AudioEngine';
 import { DEFAULT_SOUND } from '../app/settings';
 import { STYLES } from '../presentation/VisualStyles';
 import { isFreeToggleRepeat } from './FreeCamInput';
+import { NoteColorControl } from './NoteColorControl';
 
 /** the free camera's hint on first entry (Designer, addendum A6) */
 export const FREE_HINT = {
@@ -56,7 +57,7 @@ export class AppUI {
   private title!: HTMLDivElement;
   private drawer!: HTMLDivElement;
   private drawerBody!: HTMLDivElement;
-  private tab: 'fingering' | 'light' | 'camera' | 'sound' | 'export' | 'debug' = 'fingering';
+  private tab: 'fingering' | 'light' | 'camera' | 'sound' | 'notes' | 'export' | 'debug' = 'fingering';
   /** the film export's choices (kept while the page is open) and the export under way */
   private film = { aspect: 16 / 9, longSide: 1920, fps: 30, range: 'all' as 'all' | 'here' };
   private filming: AbortController | null = null;
@@ -66,6 +67,10 @@ export class AppUI {
   private freeBtn!: HTMLButtonElement;
   private resetBtn!: HTMLButtonElement;
   private notesBtn!: HTMLButtonElement;
+  /** the two hand colours beside the Notes button (while Notes is on; under 600 px they live in Settings → Notes) */
+  private noteColors!: NoteColorControl;
+  private drawerColors: NoteColorControl | null = null;
+  private drawerNotesSwitch: HTMLInputElement | null = null;
   /** the falling notes' hint has been shown this visit */
   private notesHinted = false;
   private stepBtns: HTMLButtonElement[] = [];
@@ -152,7 +157,8 @@ export class AppUI {
       e.stopPropagation();
       this.toggleNotes();
     };
-    mid.append(cams, this.openBtn, this.notesBtn);
+    this.noteColors = new NoteColorControl(this.app, 'bar');
+    mid.append(cams, this.openBtn, this.notesBtn, this.noteColors.root);
     const right = el('div', 'group right');
     this.speedSel = el('select', 'speed');
     this.speedSel.title = 'Playback speed ([ and ])';
@@ -208,6 +214,7 @@ export class AppUI {
       ['light', 'Light'],
       ['camera', 'Camera'],
       ['sound', 'Sound'],
+      ['notes', 'Notes'],
       ['export', 'Export'],
       ['debug', 'Debug'],
     ] as const) {
@@ -333,6 +340,10 @@ export class AppUI {
     // reserve Reset's place (visibility, not display) so Free stays put; a second tap on the same spot exits
     this.notesBtn.classList.toggle('on', a.notesOn);
     this.notesBtn.setAttribute('aria-pressed', String(a.notesOn));
+    this.noteColors.root.hidden = !a.notesOn;
+    this.noteColors.update();
+    this.drawerColors?.update();
+    if (this.drawerNotesSwitch) this.drawerNotesSwitch.checked = a.notesOn;
     this.resetBtn.classList.toggle('is-reserved', !free);
     this.resetBtn.setAttribute('aria-hidden', String(!free));
     this.resetBtn.tabIndex = free ? 0 : -1;
@@ -697,10 +708,13 @@ export class AppUI {
     for (const b of this.drawer.querySelectorAll<HTMLButtonElement>('.tab')) b.classList.toggle('on', b.dataset.tab === this.tab);
     const body = this.drawerBody;
     body.innerHTML = '';
+    this.drawerColors = null;
+    this.drawerNotesSwitch = null;
     if (this.tab === 'fingering') this.renderFingering(body);
     else if (this.tab === 'light') this.renderLight(body);
     else if (this.tab === 'camera') this.renderCamera(body);
     else if (this.tab === 'sound') this.renderSound(body);
+    else if (this.tab === 'notes') this.renderNotes(body);
     else if (this.tab === 'export') this.renderExport(body);
     else this.renderDebugTab(body);
   }
@@ -836,6 +850,29 @@ export class AppUI {
     acts.append(b);
     if (extra) acts.append(extra);
     body.appendChild(acts);
+  }
+
+  /** Settings → Notes: the falling notes on/off and their colours (the colours' home on phones) */
+  private renderNotes(body: HTMLElement) {
+    const a = this.app;
+    const head = el('label', 'sec sec-toggle');
+    const sw = el('input', 'switch') as HTMLInputElement;
+    sw.type = 'checkbox';
+    sw.checked = a.notesOn;
+    sw.setAttribute('aria-label', 'Falling notes on or off');
+    sw.onchange = () => {
+      if (sw.checked !== a.notesOn) this.toggleNotes();
+      sw.checked = a.notesOn;
+    };
+    this.drawerNotesSwitch = sw;
+    head.append(el('span', '', 'Falling notes'), sw);
+    body.appendChild(head);
+    body.appendChild(el('div', 'sec', 'Colours'));
+    this.drawerColors = new NoteColorControl(a, 'drawer');
+    body.appendChild(this.drawerColors.root);
+    body.appendChild(
+      el('p', 'note', 'Each note is coloured by the hand that plays it (with two or more tracks, the higher-sounding tracks are the right hand; otherwise C4 and up). Black keys get a darker shade of the same colour.'),
+    );
   }
 
   private renderSound(body: HTMLElement) {
