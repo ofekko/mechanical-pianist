@@ -1,6 +1,6 @@
 // The human hand (public/assets/human_hand.glb; see tools/process-human-hand.mjs)
 // driven by the same HandPose as the robot (HandRig): the pipeline stays the
-// single source of truth, with no second IK and no animation mixer.
+// single source of truth (the retarget below only reads it), with no animation mixer.
 //
 // The model: one right hand, 22 joints (Wrist_00, a meta* bone per digit, then
 // Base / Middle / End), bones along +X, centimetres, fingers along +Z, the back
@@ -14,14 +14,21 @@
 // bind pose (the cross product of consecutive bones), to the segment's flexion
 // axis. So MCP / PIP / DIP flexion turns each bone about its measured axis,
 // abduction (and the thumb's swing and twist) turn the Base bone as the robot
-// turns its F*_0 / T_0, the meta* bones stay at bind, and the palm takes
+// turns its F*_0 / T_0, the meta* bones stay at bind (but see the reach below), and the palm takes
 // pose.rot. pose.forearm is ignored (the model has no forearm).
 //
 // The model's fingers are shorter than the robot's, so equal joint angles put
-// the tips elsewhere; a calibrated constant per digit (the Base bone moved so
-// that the tip lands on the robot's at a typical key-contact pose, CONTACT)
-// absorbs that, and the remaining error (it grows away from that pose) is
-// measured in tests/humanhand.test.ts.
+// the tips elsewhere. A calibrated constant per digit (the Base bone moved so
+// that the tip lands on the robot's at a typical key-contact pose, CONTACT;
+// half of it for the thumb, whose root would otherwise jut toward the other
+// hand) places the knuckles; then, every frame, each digit is retargeted onto
+// the robot's tip (the robot's forward kinematics of the same pose, so the
+// planner and the state hash are untouched): its plane of flexion turned
+// toward the tip (within TURN_LIMIT of the robot's), the tip segment held at
+// the robot's total flexion, the two inner joints solved in closed form, and,
+// for a tip beyond the digit's reach (the robot's thumb is longer), the meta
+// bone turned about its origin (thumb opposition, up to META_TURN). The error
+// left is measured in tests/humanhand.test.ts.
 //
 // The left hand is a mirrored clone baked at load (positions, normals and
 // tangents' x negated, tangent.w and triangle winding flipped, bones conjugated
@@ -75,6 +82,8 @@ export const CONTACT: V3[] = [
 
 /** the model's units to metres before tuning; the tuned scale is HumanCalibration.scale */
 export const BASE_SCALE = 0.01;
+/** how much of the calibrated per-digit remainder moves the Base (knuckle) bone; the rest is left to the retarget */
+export const KNUCKLE_SHIFT = [0.5, 1, 1, 1, 1];
 
 const Y = new THREE.Vector3(0, 1, 0);
 const X = new THREE.Vector3(1, 0, 0);
@@ -97,6 +106,14 @@ interface Chain {
   bindPos: THREE.Vector3;
   pos: THREE.Vector3;
   tip: THREE.Vector3;
+  /** the Base joint in the canonical hand frame (m, right hand), and the three segment lengths (m) */
+  p0: THREE.Vector3;
+  len: [number, number, number];
+  /** the meta bone: its origin (canonical, m), bind rotation, and K = F · its model-space rotation (and K⁻¹) */
+  m0: THREE.Vector3;
+  metaBind: THREE.Quaternion;
+  K: THREE.Quaternion;
+  Kinv: THREE.Quaternion;
 }
 
 export interface HumanCalibration {
@@ -106,6 +123,8 @@ export interface HumanCalibration {
   /** per digit (thumb, index..little): how far the Base bone was moved (m, canonical frame) */
   moved: number[];
   chains: Chain[]; // thumb, index, middle, ring, little
+  /** retarget each digit onto the robot's tip (off only while calibrating) */
+  retarget: boolean;
 }
 
 const v = new THREE.Vector3();
@@ -163,12 +182,19 @@ export function calibrate(template: THREE.Object3D): HumanCalibration {
       bindPos: node(b0).position.clone(),
       pos: node(b0).position.clone(),
       tip: new THREE.Vector3(...TIP_LOCAL[b2]),
+      p0: new THREE.Vector3(),
+      m0: new THREE.Vector3(),
+      metaBind: node(meta).quaternion.clone(),
+      K: F.clone().multiply(metaWorld),
+      Kinv: F.clone().multiply(metaWorld).invert(),
+      len: [node(b1).position.length(), node(b2).position.length(), new THREE.Vector3(...TIP_LOCAL[b2]).length()],
     };
   };
   const cal: HumanCalibration = {
     scale: BASE_SCALE,
     offset: new THREE.Vector3(),
     moved: [0, 0, 0, 0, 0],
+    retarget: false,
     chains: [chain(THUMB_BONES), ...DIGITS.map((d) => chain(d))],
   };
   // rest tips with the plain model, in the canonical frame (metres)
@@ -198,12 +224,21 @@ export function calibrate(template: THREE.Object3D): HumanCalibration {
   cal.offset.copy(mean.multiplyScalar(1 / 5));
   cal.chains.forEach((c, i) => {
     const delta = want[i].clone().sub(tips[i]).sub(cal.offset); // canonical frame, metres
-    cal.moved[i] = delta.length();
+    cal.moved[i] = delta.length() * KNUCKLE_SHIFT[i];
     // into the meta bone's frame, model units: metaWorld⁻¹ · F⁻¹ · delta / scale
     const metaWorld = worldQuat(node(c.meta), model.parent ?? model);
     const local = delta.clone().applyQuaternion(F.clone().invert()).applyQuaternion(metaWorld.invert()).multiplyScalar(1 / cal.scale);
-    c.pos.copy(c.bindPos).add(local);
+    c.pos.copy(c.bindPos).add(local.multiplyScalar(KNUCKLE_SHIFT[i]));
+    c.len = [c.len[0] * cal.scale, c.len[1] * cal.scale, c.len[2] * cal.scale];
   });
+  // each Base joint in the canonical frame (the meta bones never move)
+  const rig = new HumanHandRig(template.clone(true), 'R', cal);
+  rig.apply(restPose);
+  cal.chains.forEach((c, i) => {
+    rig.jointWorld(i, c.p0);
+    rig.metaWorld(i, c.m0);
+  });
+  cal.retarget = true;
   return cal;
 }
 
@@ -293,6 +328,17 @@ export function mirrorModel(model: THREE.Object3D) {
 const qa = new THREE.Quaternion();
 const qb = new THREE.Quaternion();
 const qc = new THREE.Quaternion();
+const qd = new THREE.Quaternion();
+const qe = new THREE.Quaternion();
+const tipT = new THREE.Vector3();
+const qm = new THREE.Quaternion();
+const pe = new THREE.Vector3();
+const u = new THREE.Vector3();
+const dv = new THREE.Vector3();
+const seg = new THREE.Vector3();
+/** the retargeted [turn (yaw or twist), a0, a1, a2] */
+const sol = [0, 0, 0, 0];
+const wrapPi = (x: number) => x - 2 * Math.PI * Math.round(x / (2 * Math.PI));
 
 /** q ← S q S (the mirror x → -x), for the left hand */
 const mirrorQ = (q: THREE.Quaternion) => q.set(q.x, -q.y, -q.z, q.w);
@@ -303,6 +349,7 @@ export class HumanHandRig implements HandView {
   private frame = new THREE.Object3D();
   private node: Record<string, THREE.Object3D> = {};
   private bones: THREE.Object3D[][] = []; // per chain: Base, Middle, End
+  private metas: THREE.Object3D[] = [];
   private materials: THREE.Material[] = [];
 
   /**
@@ -341,6 +388,7 @@ export class HumanHandRig implements HandView {
       b[0].position.copy(c.pos);
       if (L) b[0].position.x = -b[0].position.x;
       this.bones.push(b);
+      this.metas.push(this.node[c.meta]);
     }
   }
 
@@ -366,6 +414,20 @@ export class HumanHandRig implements HandView {
     return end.localToWorld(out);
   }
 
+  /** the meta bone's origin of a digit, in world space (allocation-free with `out`) */
+  metaWorld(i: number, out: THREE.Vector3) {
+    const b = this.metas[i];
+    b.updateWorldMatrix(true, false);
+    return out.setFromMatrixPosition(b.matrixWorld);
+  }
+
+  /** the Base joint of a digit, in world space (allocation-free with `out`) */
+  jointWorld(i: number, out: THREE.Vector3) {
+    const b = this.bones[i][0];
+    b.updateWorldMatrix(true, false);
+    return out.setFromMatrixPosition(b.matrixWorld);
+  }
+
   apply(p: HandPose) {
     const L = this.hand === 'L';
     this.root.position.set(p.wrist[0], p.wrist[1], p.wrist[2]);
@@ -377,30 +439,147 @@ export class HumanHandRig implements HandView {
     for (let i = 0; i < 5; i++) {
       const c = cs[i];
       const b = this.bones[i];
-      let a0: number, a1: number, a2: number;
+      let a0: number, a1: number, a2: number, turn: number;
       if (i === 0) {
         const t = p.thumb;
         // R0 = rotY(swing) · T_BASE · rotZ(twist) · flex(a0)
-        qa.setFromAxisAngle(Y, t.swing).multiply(T_BASE).multiply(qb.setFromAxisAngle(Z, t.twist));
+        qd.setFromAxisAngle(Y, t.swing).multiply(T_BASE);
+        turn = t.twist;
         a0 = t.angles[0];
         a1 = t.angles[1];
         a2 = t.angles[2];
+        robotTip(qd, Z, turn, THUMB.cmc, THUMB.segments, a0, a1, a2);
       } else {
         const s = p.fingers[i - 1];
         // R0 = rotY(baseYaw + abduction) · flex(a0)
-        qa.setFromAxisAngle(Y, FINGERS[i - 1].baseYaw + s.abduction);
+        qd.identity();
+        turn = FINGERS[i - 1].baseYaw + s.abduction;
         a0 = s.angles[0];
         a1 = s.angles[1];
         a2 = s.angles[2];
+        robotTip(qd, Y, turn, FINGERS[i - 1].mcp, FINGERS[i - 1].segments, a0, a1, a2);
       }
+      qm.identity();
+      pe.copy(c.p0);
+      if (this.cal.retarget) {
+        reachFor(c);
+        retarget(qd, i === 0, turn, c, a0 + a1 + a2);
+        turn = sol[0];
+        a0 = sol[1];
+        a1 = sol[2];
+        a2 = sol[3];
+      }
+      qa.copy(qd).multiply(qb.setFromAxisAngle(i === 0 ? Z : Y, turn));
       // flex(a) = rotX(-a)
       qa.multiply(qb.setFromAxisAngle(X, -a0));
-      b[0].quaternion.copy(c.pre).multiply(qa).multiply(c.M[0]);
+      // the meta bone turned by qm (canonical): its local = bind · K⁻¹ · qm · K; the Base bone's pre then ends in qm⁻¹
+      this.metas[i].quaternion.copy(c.metaBind).multiply(qc.copy(c.Kinv).multiply(qm).multiply(c.K));
+      if (L) mirrorQ(this.metas[i].quaternion);
+      b[0].quaternion.copy(c.pre).multiply(qc.copy(qm).invert()).multiply(qa).multiply(c.M[0]);
       b[1].quaternion.copy(c.Minv[0]).multiply(qc.setFromAxisAngle(X, -a1)).multiply(c.M[1]);
       b[2].quaternion.copy(c.Minv[1]).multiply(qc.setFromAxisAngle(X, -a2)).multiply(c.M[2]);
       if (L) for (let k = 0; k < 3; k++) mirrorQ(b[k].quaternion);
     }
   }
+}
+
+
+/** the robot's tip (canonical frame) into tipT: base · rot(axis, turn) · flex(a0) · flex(a1) · flex(a2), as fingerFK / thumbFK */
+function robotTip(base: THREE.Quaternion, axis: THREE.Vector3, turn: number, origin: readonly number[], segs: readonly number[], a0: number, a1: number, a2: number) {
+  qe.copy(base).multiply(qb.setFromAxisAngle(axis, turn));
+  tipT.set(origin[0], origin[1], origin[2]);
+  for (let k = 0; k < 3; k++) {
+    qe.multiply(qb.setFromAxisAngle(X, -(k === 0 ? a0 : k === 1 ? a1 : a2)));
+    tipT.add(seg.set(0, 0, -segs[k]).applyQuaternion(qe));
+  }
+}
+
+
+/** the most the retarget turns a digit's plane of flexion from the robot's (rad), and the most it bends the middle joint */
+export const TURN_LIMIT = 0.3;
+export const MAX_FLEX = 1.75;
+
+/** the largest turn of a meta bone (rad) */
+export const META_TURN = 0.35;
+
+/**
+ * A tip the digit cannot reach from its Base joint (the robot's thumb and
+ * little finger are longer) is reached by turning the meta bone about its own
+ * origin, as a hand's metacarpals do: the least turn (up to META_TURN) that
+ * brings the Base joint within 97% of the digit's length of the tip. Sets qm
+ * and pe (the moved Base joint).
+ */
+function reachFor(c: Chain) {
+  const full = 0.97 * (c.len[0] + c.len[1] + c.len[2]);
+  if (pe.distanceTo(tipT) <= full) return;
+  u.copy(c.p0).sub(c.m0);
+  dv.copy(tipT).sub(c.m0);
+  const a = u.length();
+  const D = dv.length();
+  const cosNeed = (a * a + D * D - full * full) / (2 * a * D);
+  const need = Math.acos(Math.min(1, Math.max(-1, cosNeed)));
+  const now = u.angleTo(dv);
+  const turn = Math.min(META_TURN, now - need);
+  if (turn <= 0) return;
+  u.cross(dv).normalize();
+  qm.setFromAxisAngle(u, turn);
+  pe.copy(c.p0).sub(c.m0).applyQuaternion(qm).add(c.m0);
+}
+
+/** how far the inner two joints must reach for the tip segment at angle a */
+function reachAt(a: number, fw: number, dn: number, l3: number) {
+  return Math.hypot(fw - l3 * Math.cos(a), dn - l3 * Math.sin(a));
+}
+
+/**
+ * The human digit's own joint angles that put its tip on the robot's (tipT):
+ * the plane of flexion turned (finger yaw, thumb twist) to hold the target,
+ * the tip segment kept at the robot's total flexion (so the pad meets the key
+ * at the same angle), and the two inner joints solved in closed form (two
+ * links, law of cosines). Out of reach, the digit points straight at it.
+ */
+function retarget(base: THREE.Quaternion, thumb: boolean, turn: number, c: Chain, phi: number) {
+  // the target from the Base joint, in the digit's base frame (before the turn)
+  seg.copy(tipT).sub(pe).applyQuaternion(qe.copy(base).invert());
+  // the plane of flexion turned toward the target, by at most TURN_LIMIT from
+  // the robot's (a target almost under the joint has no clear direction)
+  let t = thumb ? Math.atan2(seg.x, -seg.y) : Math.atan2(-seg.x, -seg.z);
+  if (Math.abs(wrapPi(t - turn)) > Math.PI / 2) t = wrapPi(t + Math.PI);
+  t = turn + Math.max(-TURN_LIMIT, Math.min(TURN_LIMIT, wrapPi(t - turn)));
+  const st = Math.sin(t);
+  const ct = Math.cos(t);
+  // the target in that plane: forward and down (the off-plane rest is left over)
+  // thumb, rotZ(t) · flex(a): down along (sin t, -cos t, 0), forward along -Z
+  // finger, rotY(t) · flex(a): forward along (-sin t, 0, -cos t), down along -Y
+  const fw = thumb ? -seg.z : -st * seg.x - ct * seg.z;
+  const dn = thumb ? st * seg.x - ct * seg.y : -seg.y;
+  const l1 = c.len[0];
+  const l2 = c.len[1];
+  const l3 = c.len[2];
+  // out of the two inner links' reach with the robot's tip angle: turn the tip
+  // segment toward the target, only as far as it takes (bisection)
+  if (reachAt(phi, fw, dn, l3) > l1 + l2) {
+    const toward = Math.atan2(dn, fw);
+    let lo = 0;
+    let hi = 1;
+    for (let k = 0; k < 14; k++) {
+      const m = (lo + hi) / 2;
+      if (reachAt(phi + m * wrapPi(toward - phi), fw, dn, l3) > l1 + l2) lo = m;
+      else hi = m;
+    }
+    phi += hi * wrapPi(toward - phi);
+  }
+  const wf = fw - l3 * Math.cos(phi);
+  const wd = dn - l3 * Math.sin(phi);
+  const rr = Math.min(l1 + l2 - 1e-7, Math.max(Math.abs(l1 - l2) + 1e-7, Math.hypot(wf, wd)));
+  const cb = Math.min(1, Math.max(-1, (rr * rr - l1 * l1 - l2 * l2) / (2 * l1 * l2)));
+  const b1 = Math.min(MAX_FLEX, Math.acos(cb));
+  const b0 = Math.atan2(wd, wf) - Math.atan2(l2 * Math.sin(b1), l1 + l2 * cb);
+  sol[0] = t;
+  sol[1] = Math.max(-0.5, b0);
+  sol[2] = b1;
+  // the tip joint within a natural range (a pad pressed flat bends it back a little)
+  sol[3] = Math.max(-0.35, Math.min(1.6, phi - sol[1] - b1));
 }
 
 /** both hands from the loaded scene: calibrated once on the right hand, the left a baked mirror */

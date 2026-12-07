@@ -280,14 +280,44 @@ uniform mat4 uPrevViewProj;
 // instanced meshes keep each instance's transform from the start of the shutter here
 in mat4 prevInstanceMatrix;
 #endif
+#include <skinning_pars_vertex>
+#ifdef USE_SKINNING
+// skinned meshes (the human hands) keep their bone matrices from the start of the shutter here
+uniform highp sampler2D uPrevBones;
+mat4 prevBone(const in float i) {
+  int size = textureSize(uPrevBones, 0).x;
+  int j = int(i) * 4;
+  int x = j % size;
+  int y = j / size;
+  return mat4(
+    texelFetch(uPrevBones, ivec2(x, y), 0),
+    texelFetch(uPrevBones, ivec2(x + 1, y), 0),
+    texelFetch(uPrevBones, ivec2(x + 2, y), 0),
+    texelFetch(uPrevBones, ivec2(x + 3, y), 0)
+  );
+}
+#endif
 out vec4 vCur;
 out vec4 vPrev;
 out float vDepth;
 out vec3 vNormal;
 void main() {
-  vec4 lp = vec4(position, 1.0);
-  vec4 lprev = lp;
-  vec3 ln = normal;
+  vec3 transformed = position;
+  vec3 objectNormal = normal;
+  vec4 lprev = vec4(position, 1.0);
+  #ifdef USE_SKINNING
+  #include <skinbase_vertex>
+  #include <skinnormal_vertex>
+  #include <skinning_vertex>
+  vec4 sv = bindMatrix * vec4(position, 1.0);
+  vec4 ps = prevBone(skinIndex.x) * sv * skinWeight.x;
+  ps += prevBone(skinIndex.y) * sv * skinWeight.y;
+  ps += prevBone(skinIndex.z) * sv * skinWeight.z;
+  ps += prevBone(skinIndex.w) * sv * skinWeight.w;
+  lprev = bindMatrixInverse * ps;
+  #endif
+  vec4 lp = vec4(transformed, 1.0);
+  vec3 ln = objectNormal;
   #ifdef USE_INSTANCING
   lp = instanceMatrix * lp;
   lprev = prevInstanceMatrix * vec4(position, 1.0);
@@ -707,7 +737,7 @@ export class PostPipeline {
     this.rtBlurred = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, depthBuffer: false });
     this.preMat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
-      uniforms: { uPrevModel: { value: new THREE.Matrix4() }, uPrevViewProj: { value: new THREE.Matrix4() } },
+      uniforms: { uPrevModel: { value: new THREE.Matrix4() }, uPrevViewProj: { value: new THREE.Matrix4() }, uPrevBones: { value: null } },
       vertexShader: prepassVS,
       fragmentShader: prepassFS,
       side: THREE.DoubleSide,
@@ -716,6 +746,9 @@ export class PostPipeline {
     this.preMat.onBeforeRender = (_r, _s, _c, _g, object) => {
       const prev = object.userData.prevMW as THREE.Matrix4 | undefined;
       this.preMat.uniforms.uPrevModel.value.copy(prev ?? object.matrixWorld);
+      // skinned: the bones as the shutter opened (SceneRenderer.setPrevious), else the current ones
+      const sk = (object as THREE.SkinnedMesh).isSkinnedMesh ? (object as THREE.SkinnedMesh).skeleton : null;
+      this.preMat.uniforms.uPrevBones.value = sk ? ((object.userData.prevBones as THREE.DataTexture | undefined) ?? sk.boneTexture) : null;
       this.preMat.uniformsNeedUpdate = true;
     };
     const linear = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });

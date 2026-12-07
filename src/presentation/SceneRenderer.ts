@@ -128,6 +128,8 @@ export class SceneRenderer {
   hands!: Record<Hand, HandView>;
   robotHands!: Record<Hand, HandRig>;
   private humanHands: Record<Hand, HumanHandRig> | null = null;
+  /** the human model's load, while in flight */
+  private humanLoad: Promise<void> | null = null;
   handKind: HandKind = 'robot';
   private handsWanted: HandKind = 'robot';
   private assetBase = '';
@@ -269,16 +271,15 @@ export class SceneRenderer {
    * Robot or human hands. The human model is loaded the first time it is
    * chosen (2048² textures for desktop high quality, 1024² otherwise). Visual
    * only: the performance and its state hash do not depend on it. Motion blur
-   * sees each hand move as a whole, not the human fingers' curl (skinning).
+   * follows the skinned fingers too (each mesh's bones at the shutter's start,
+   * userData.prevBones).
    */
   async setHandKind(kind: HandKind, highRes: boolean): Promise<void> {
     this.handsWanted = kind;
     if (kind === 'human' && !this.humanHands) {
-      const loader = new GLTFLoader();
-      const g = await loader.loadAsync(`${this.assetBase}assets/${highRes ? 'human_hand' : 'human_hand_1k'}.glb`);
-      if (this.humanHands) return this.setHandKind(this.handsWanted, highRes);
-      this.humanHands = makeHumanHands(g.scene);
-      this.humanEnv();
+      // one load at a time: a second request while it is in flight waits for the same one
+      this.humanLoad ??= this.loadHuman(highRes).finally(() => (this.humanLoad = null));
+      await this.humanLoad;
     }
     if (this.handsWanted !== kind || kind === this.handKind) return;
     const next: Record<Hand, HandView> = kind === 'human' ? this.humanHands! : this.robotHands;
@@ -288,6 +289,12 @@ export class SceneRenderer {
     this.handKind = kind;
     this.collectMoving();
     this.hasPrev = false;
+  }
+
+  private async loadHuman(highRes: boolean) {
+    const g = await new GLTFLoader().loadAsync(`${this.assetBase}assets/${highRes ? 'human_hand' : 'human_hand_1k'}.glb`);
+    this.humanHands = makeHumanHands(g.scene);
+    this.humanEnv();
   }
 
   /** the human hands' skin sees the same captured room as the robot's shell */
@@ -536,7 +543,10 @@ export class SceneRenderer {
       this.interior.keepPrevious();
     }
     this.scene.updateMatrixWorld();
-    for (const o of this.moving) ((o.userData.prevMW ??= new THREE.Matrix4()) as THREE.Matrix4).copy(o.matrixWorld);
+    for (const o of this.moving) {
+      ((o.userData.prevMW ??= new THREE.Matrix4()) as THREE.Matrix4).copy(o.matrixWorld);
+      if ((o as THREE.SkinnedMesh).isSkinnedMesh) keepBones(o as THREE.SkinnedMesh);
+    }
     const c = this.prevCam;
     c.copy(this.camera, false);
     c.position.copy(cam.position);
@@ -712,4 +722,22 @@ export class SceneRenderer {
     r.shadowMap.autoUpdate = shadows;
     this.hasPrev = false;
   }
+}
+
+/**
+ * A skinned mesh's bone matrices now (the start of the shutter), in a texture
+ * laid out as three.js's own bone texture, for the motion prepass; made once
+ * per mesh, then refilled.
+ */
+function keepBones(mesh: THREE.SkinnedMesh) {
+  const sk = mesh.skeleton;
+  sk.update();
+  let tex = mesh.userData.prevBones as THREE.DataTexture | undefined;
+  if (!tex) {
+    const size = Math.max(4, Math.ceil(Math.sqrt(sk.bones.length * 4) / 4) * 4);
+    tex = new THREE.DataTexture(new Float32Array(size * size * 4), size, size, THREE.RGBAFormat, THREE.FloatType);
+    mesh.userData.prevBones = tex;
+  }
+  (tex.image.data as Float32Array).set(sk.boneMatrices!);
+  tex.needsUpdate = true;
 }
