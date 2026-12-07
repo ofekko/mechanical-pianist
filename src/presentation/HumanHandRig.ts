@@ -24,9 +24,9 @@
 // measured in tests/humanhand.test.ts.
 //
 // The left hand is a mirrored clone baked at load (positions, normals and
-// tangents' x negated, tangent.w and triangle winding flipped, bones and
-// inverse bind matrices conjugated by the mirror); both hands are driven in
-// the right-hand frame, each rotation conjugated by the mirror for the left.
+// tangents' x negated, tangent.w and triangle winding flipped, bones conjugated
+// by the mirror, inverse binds recomputed from that bind pose); both hands are
+// driven in the right-hand frame, each rotation conjugated by the mirror for the left.
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { FINGERS, REST_FINGER_POSES, REST_THUMB_POSE, REST_TIPS, THUMB, fingerFK, thumbBase, thumbFK, type V3 } from '../core/handGeometry';
@@ -208,52 +208,85 @@ export function calibrate(template: THREE.Object3D): HumanCalibration {
 }
 
 /** mirror a right-hand skinned model into a left hand, in place (geometry cloned first) */
-export function mirrorModel(model: THREE.Object3D) {
-  const S = new THREE.Matrix4().makeScale(-1, 1, 1);
-  const done = new Set<THREE.Skeleton>();
+
+/** a private copy of each skeleton's inverse binds (SkeletonUtils.clone shares them) */
+function uniquifySkeletons(model: THREE.Object3D) {
+  const map = new Map<THREE.Skeleton, THREE.Skeleton>();
   model.traverse((o) => {
     const mesh = o as THREE.SkinnedMesh;
-    if (mesh.isMesh) {
-      const g = mesh.geometry.clone();
-      const flipX = (name: string, w = false) => {
-        const a = g.getAttribute(name) as THREE.BufferAttribute | undefined;
-        if (!a) return;
-        for (let i = 0; i < a.count; i++) {
-          a.setX(i, -a.getX(i));
-          if (w && a.itemSize === 4) a.setW(i, -a.getW(i));
-        }
-        a.needsUpdate = true;
-      };
-      flipX('position');
-      flipX('normal');
-      flipX('tangent', true);
-      const idx = g.getIndex();
-      if (idx) {
-        for (let i = 0; i < idx.count; i += 3) {
-          const b = idx.getX(i + 1);
-          idx.setX(i + 1, idx.getX(i + 2));
-          idx.setX(i + 2, b);
-        }
-        idx.needsUpdate = true;
-      }
-      g.computeBoundingBox();
-      g.computeBoundingSphere();
-      mesh.geometry = g;
-      if (mesh.isSkinnedMesh && !done.has(mesh.skeleton)) {
-        done.add(mesh.skeleton);
-        for (const inv of mesh.skeleton.boneInverses) inv.premultiply(S).multiply(S);
-      }
-      if (mesh.isSkinnedMesh) {
-        mesh.bindMatrix.premultiply(S).multiply(S);
-        mesh.bindMatrixInverse.copy(mesh.bindMatrix).invert();
-      }
+    if (!mesh.isSkinnedMesh) return;
+    let sk = map.get(mesh.skeleton);
+    if (!sk) {
+      sk = new THREE.Skeleton(
+        mesh.skeleton.bones,
+        mesh.skeleton.boneInverses.map((m) => m.clone()),
+      );
+      map.set(mesh.skeleton, sk);
     }
+    mesh.bind(sk, mesh.bindMatrix.clone());
+  });
+}
+
+/**
+ * Bake a left hand from the right-hand model. Positions, normals and tangents
+ * are reflected in X, triangle winding is swapped so front faces stay outward,
+ * and tangent.w is flipped so the bitangent follows the reflection. Each
+ * node's local TRS is conjugated by the same reflection.
+ *
+ * Inverse bind matrices are then *recomputed* from the mirrored bind pose
+ * (`Skeleton.calculateInverses`). They must not be conjugated as S·IBM·S:
+ * the glTF IBMs are not the inverse of three.js's bone.matrixWorld (they
+ * differ by a translation of the wrist and the bones, on the order of
+ * centimetres), so that conjugation leaves the skin bound to the unmirrored
+ * rest pose and the mesh everts — a hollow, inside-out left hand (HH-BUG-001).
+ */
+export function mirrorModel(model: THREE.Object3D) {
+  model.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const g = mesh.geometry.clone();
+    const flipX = (name: string, w = false) => {
+      const a = g.getAttribute(name) as THREE.BufferAttribute | undefined;
+      if (!a) return;
+      for (let i = 0; i < a.count; i++) {
+        a.setX(i, -a.getX(i));
+        if (w && a.itemSize === 4) a.setW(i, -a.getW(i));
+      }
+      a.needsUpdate = true;
+    };
+    flipX('position');
+    flipX('normal');
+    flipX('tangent', true);
+    const idx = g.getIndex();
+    if (idx) {
+      for (let i = 0; i < idx.count; i += 3) {
+        const b = idx.getX(i + 1);
+        idx.setX(i + 1, idx.getX(i + 2));
+        idx.setX(i + 2, b);
+      }
+      idx.needsUpdate = true;
+    }
+    g.computeBoundingBox();
+    g.computeBoundingSphere();
+    mesh.geometry = g;
   });
   // every node's local transform conjugated by the mirror (the meshes are at identity)
   model.traverse((o) => {
     if (o === model) return;
     o.position.x = -o.position.x;
     o.quaternion.set(o.quaternion.x, -o.quaternion.y, -o.quaternion.z, o.quaternion.w);
+  });
+  model.updateMatrixWorld(true);
+  const done = new Set<THREE.Skeleton>();
+  model.traverse((o) => {
+    const mesh = o as THREE.SkinnedMesh;
+    if (!mesh.isSkinnedMesh) return;
+    if (!done.has(mesh.skeleton)) {
+      done.add(mesh.skeleton);
+      mesh.skeleton.calculateInverses();
+    }
+    mesh.bindMatrix.copy(mesh.matrixWorld);
+    mesh.bindMatrixInverse.copy(mesh.bindMatrix).invert();
   });
 }
 
@@ -278,6 +311,9 @@ export class HumanHandRig implements HandView {
    */
   constructor(model: THREE.Object3D, readonly hand: Hand, private cal: HumanCalibration) {
     this.root.name = hand === 'R' ? 'RightHumanHand' : 'LeftHumanHand';
+    // SkeletonUtils.clone reuses the source's boneInverses array and matrices.
+    // Give this hand its own copies so the left-hand IBM rebuild cannot evert the right.
+    uniquifySkeletons(model);
     if (hand === 'L') mirrorModel(model);
     this.root.add(this.palm);
     this.palm.add(this.frame);

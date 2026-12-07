@@ -71,7 +71,7 @@ describe('human hand rig', { timeout: 120000 }, () => {
     L.root.traverse((o) => expect(o.scale.x).toBeGreaterThan(0));
   });
 
-  test('a mirrored mesh: x negated, winding and tangent handedness flipped, inverse binds conjugated', () => {
+  test('a mirrored mesh: x negated, winding and tangent.w flipped, inverse binds match the new pose', () => {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute([1, 0, 0, 0, 1, 0, 0, 0, 1], 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute([1, 0, 0, 1, 0, 0, 1, 0, 0], 3));
@@ -89,11 +89,61 @@ describe('human hand rig', { timeout: 120000 }, () => {
     mirrorModel(root);
     expect(Array.from(mesh.geometry.getAttribute('position').array).slice(0, 3)).toEqual([-1, 0, 0]);
     expect(Array.from(mesh.geometry.getIndex()!.array)).toEqual([0, 2, 1]);
+    expect(mesh.geometry.getAttribute('normal').getX(0)).toBe(-1);
+    expect(mesh.geometry.getAttribute('tangent').getX(0)).toBe(-0);
     expect(mesh.geometry.getAttribute('tangent').getW(0)).toBe(-1);
     expect(g.getAttribute('position').getX(0)).toBe(1); // the original is untouched
     root.updateMatrixWorld(true);
+    // IBM is the inverse of the mirrored bind world, not S·IBM·S of a mismatched space
     const e = bone.matrixWorld.clone().multiply(mesh.skeleton.boneInverses[0]).elements;
     e.forEach((x, i) => expect(x).toBeCloseTo(new THREE.Matrix4().elements[i], 9));
+    expect(bone.position.x).toBe(-2);
+  });
+
+  test('the mirrored mesh is not inside-out: face winding agrees with vertex normals', () => {
+    const agree = (mesh: THREE.Mesh) => {
+      const g = mesh.geometry;
+      const pos = g.getAttribute('position') as THREE.BufferAttribute;
+      const nrm = g.getAttribute('normal') as THREE.BufferAttribute;
+      const idx = g.getIndex();
+      if (!idx || !nrm) return { mean: 1, n: 0 };
+      const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), f = new THREE.Vector3();
+      const na = new THREE.Vector3(), nb = new THREE.Vector3(), nc = new THREE.Vector3();
+      let sum = 0, n = 0, neg = 0;
+      for (let i = 0; i < idx.count; i += 3) {
+        a.fromBufferAttribute(pos, idx.getX(i));
+        b.fromBufferAttribute(pos, idx.getX(i + 1));
+        c.fromBufferAttribute(pos, idx.getX(i + 2));
+        f.subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a)).normalize();
+        na.fromBufferAttribute(nrm, idx.getX(i));
+        nb.fromBufferAttribute(nrm, idx.getX(i + 1));
+        nc.fromBufferAttribute(nrm, idx.getX(i + 2));
+        const d = (na.dot(f) + nb.dot(f) + nc.dot(f)) / 3;
+        sum += d;
+        n++;
+        if (d < -0.1) neg++;
+      }
+      return { mean: sum / n, n, neg };
+    };
+    // use a real loaded-like skinned mesh: build a tiny one and also check the triangle used in the unit above
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
+    g.setIndex([0, 1, 2]);
+    const bone = new THREE.Bone();
+    const root = new THREE.Group();
+    root.add(bone);
+    const mesh = new THREE.SkinnedMesh(g, new THREE.MeshBasicMaterial());
+    root.add(mesh);
+    root.updateMatrixWorld(true);
+    mesh.bind(new THREE.Skeleton([bone]));
+    const before = agree(mesh);
+    expect(before.mean).toBeGreaterThan(0.9);
+    mirrorModel(root);
+    const after = agree(mesh);
+    expect(after.n).toBe(before.n);
+    expect(after.mean).toBeGreaterThan(0.9);
+    expect(after.neg).toBe(0);
   });
 
   // the acceptance measure: on slow pieces, the human tip against the planned target, at sample times
