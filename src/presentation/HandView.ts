@@ -15,15 +15,19 @@ export interface HandView {
   get(name: string): THREE.Object3D | undefined;
 }
 
-export type HandKind = 'robot' | 'human';
+/** the robot's hands, the first human model, the second (Human 2) */
+export type HandKind = 'robot' | 'human' | 'human2';
+export const HAND_KINDS: readonly HandKind[] = ['robot', 'human', 'human2'];
+const isKind = (v: unknown): v is HandKind => typeof v === 'string' && (HAND_KINDS as readonly string[]).includes(v);
 export const HANDS_KEY = 'mechanical-pianist/hands';
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 
-/** the stored choice: 'human' or 'robot'; anything else (or unreadable storage) robot */
+/** the stored choice ('human' is still the first human model); anything else (or unreadable storage) robot */
 export function loadHandsPref(storage: Store | null): HandKind {
   try {
-    return storage?.getItem(HANDS_KEY) === 'human' ? 'human' : 'robot';
+    const v = storage?.getItem(HANDS_KEY);
+    return isKind(v) ? v : 'robot';
   } catch {
     return 'robot';
   }
@@ -37,10 +41,10 @@ export function saveHandsPref(kind: HandKind, storage: Store | null) {
   }
 }
 
-/** `?hands=human|robot` wins and is written through; otherwise the stored choice; otherwise robot */
+/** `?hands=robot|human|human2` wins and is written through; otherwise the stored choice; otherwise robot */
 export function resolveHandsPref(params: URLSearchParams, storage: Store | null): HandKind {
   const q = params.get('hands');
-  if (q === 'human' || q === 'robot') {
+  if (isKind(q)) {
     saveHandsPref(q, storage);
     return q;
   }

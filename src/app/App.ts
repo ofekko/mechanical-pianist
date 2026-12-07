@@ -97,7 +97,7 @@ export class App {
   /** falling notes: the bars that land on the keys as the hammers strike (off by default; N, the Notes button, ?notes=) */
   readonly fallingNotes = new FallingNotes();
   notesOn = false;
-  /** robot or human hands (remembered; visual only: the performance is the same) */
+  /** robot or human hands, Human or Human 2 (remembered; visual only: the performance is the same) */
   hands: HandKind = 'robot';
   /** the view the free camera was entered from (F goes back to it) */
   private freeFrom: CameraView = 'cinematic';
@@ -212,7 +212,7 @@ export class App {
     this.view.scene.add(this.fallingNotes.group);
     this.view.post.prepassHidden.push(this.fallingNotes.group);
     this.view.setLights(this.lights);
-    if (this.hands === 'human') {
+    if (this.hands !== 'robot') {
       onProgress?.(0.68, 'Fitting the hands');
       await this.applyHands();
     }
