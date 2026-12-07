@@ -9,6 +9,8 @@ import type { FrameState } from '../performance/PerformanceTimeline';
 import type { CameraState } from './CinematicCamera';
 import { Environment, DEFAULT_LIGHTS, WINDOW, WINDOW_BARS, type LightSettings } from './Environment';
 import { HandRig } from './HandRig';
+import type { HandKind, HandView } from './HandView';
+import { makeHumanHands, type HumanHandRig } from './HumanHandRig';
 import { MIRROR_UNIFORMS, applyPalette, createPalette, type Palette } from './materials';
 import { SHARED_UNIFORMS as SHARED } from './shaderPatch';
 import { LightProbeGenerator } from 'three/addons/lights/LightProbeGenerator.js';
@@ -122,7 +124,13 @@ export class SceneRenderer {
   readonly palette: Palette;
   readonly env: Environment;
   piano!: PianoModel;
-  hands!: Record<Hand, HandRig>;
+  /** the hands drawn now: the robot's, or the human's once chosen and loaded */
+  hands!: Record<Hand, HandView>;
+  robotHands!: Record<Hand, HandRig>;
+  private humanHands: Record<Hand, HumanHandRig> | null = null;
+  handKind: HandKind = 'robot';
+  private handsWanted: HandKind = 'robot';
+  private assetBase = '';
   private effort: Record<Hand, number[]> = { L: [0, 0, 0, 0, 0, 0], R: [0, 0, 0, 0, 0, 0] };
   readonly post: PostPipeline;
   look: Look = { ...DEFAULT_LOOK };
@@ -216,18 +224,16 @@ export class SceneRenderer {
       return gltf.scene;
     };
     const model = (name: string) => get(`${base}assets/${name}.glb`).catch(() => fromJson(`${base}assets/${name}.json`));
+    this.assetBase = base;
     const [hand, pianoCase] = await Promise.all([model('robot_hand'), model('piano_case')]);
     applyPalette(hand, this.palette);
     applyPalette(pianoCase, this.palette);
     this.piano = new PianoModel(pianoCase, this.palette);
     this.scene.add(this.piano.root);
-    this.hands = { L: new HandRig(hand, 'L', this.palette.glow), R: new HandRig(hand, 'R', this.palette.glow) };
+    this.robotHands = { L: new HandRig(hand, 'L', this.palette.glow), R: new HandRig(hand, 'R', this.palette.glow) };
+    this.hands = this.robotHands;
     this.scene.add(this.hands.L.root, this.hands.R.root);
-    this.moving = [];
-    for (const root of [this.hands.L.root, this.hands.R.root, ...this.piano.pivots])
-      root.traverse((o) => {
-        if ((o as THREE.Mesh).isMesh) this.moving.push(o);
-      });
+    this.collectMoving();
     this.post.prepassHidden = [this.env.dust];
     this.mirrorHidden = ['Nameboard', 'UpperPanel'].map((n) => this.piano.root.getObjectByName(n)).filter((o): o is THREE.Object3D => !!o);
     this.interior = new PianoInterior();
@@ -249,6 +255,50 @@ export class SceneRenderer {
     const env = this.captureHandEnv(other);
     await this.captureBounce(other, sh);
     this.lightStates.set(other, { sh, env, stale: false });
+  }
+
+  private collectMoving() {
+    this.moving = [];
+    for (const root of [this.hands.L.root, this.hands.R.root, ...this.piano.pivots])
+      root.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) this.moving.push(o);
+      });
+  }
+
+  /**
+   * Robot or human hands. The human model is loaded the first time it is
+   * chosen (2048² textures for desktop high quality, 1024² otherwise). Visual
+   * only: the performance and its state hash do not depend on it. Motion blur
+   * sees each hand move as a whole, not the human fingers' curl (skinning).
+   */
+  async setHandKind(kind: HandKind, highRes: boolean): Promise<void> {
+    this.handsWanted = kind;
+    if (kind === 'human' && !this.humanHands) {
+      const loader = new GLTFLoader();
+      const g = await loader.loadAsync(`${this.assetBase}assets/${highRes ? 'human_hand' : 'human_hand_1k'}.glb`);
+      if (this.humanHands) return this.setHandKind(this.handsWanted, highRes);
+      this.humanHands = makeHumanHands(g.scene);
+      this.humanEnv();
+    }
+    if (this.handsWanted !== kind || kind === this.handKind) return;
+    const next: Record<Hand, HandView> = kind === 'human' ? this.humanHands! : this.robotHands;
+    this.scene.remove(this.hands.L.root, this.hands.R.root);
+    this.hands = next;
+    this.scene.add(next.L.root, next.R.root);
+    this.handKind = kind;
+    this.collectMoving();
+    this.hasPrev = false;
+  }
+
+  /** the human hands' skin sees the same captured room as the robot's shell */
+  private humanEnv() {
+    if (!this.humanHands || !this.handEnv) return;
+    for (const h of [this.humanHands.L, this.humanHands.R])
+      for (const m of h.surfaceMaterials) {
+        (m as THREE.MeshStandardMaterial).envMap = this.handEnv;
+        (m as THREE.MeshStandardMaterial).envMapIntensity = 1;
+        m.needsUpdate = true;
+      }
   }
 
   /** remember the bounced light and reflections as they are now, for the piano as it is now */
@@ -315,6 +365,7 @@ export class SceneRenderer {
       (m as THREE.MeshStandardMaterial).envMapIntensity = 1.6;
       m.needsUpdate = true;
     }
+    this.humanEnv();
   }
 
   /**

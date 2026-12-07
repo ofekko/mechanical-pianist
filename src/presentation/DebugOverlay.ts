@@ -11,7 +11,7 @@ import { noteName } from '../core/keyboard';
 import type { Hand } from '../core/types';
 import type { HandTrack } from '../performance/MotionPlanner';
 import type { FrameState } from '../performance/PerformanceTimeline';
-import type { HandRig } from './HandRig';
+import type { HandView } from './HandView';
 
 const PHASE_COLOR: Record<string, number> = {
   idle: 0x8a8a8a,
@@ -92,7 +92,7 @@ export class DebugOverlay {
     return this.group.visible;
   }
 
-  update(frame: FrameState, tracks: Record<Hand, HandTrack>, rigs: Record<Hand, HandRig>, camera: THREE.Camera, w: number, h: number) {
+  update(frame: FrameState, tracks: Record<Hand, HandTrack>, rigs: Record<Hand, HandView>, camera: THREE.Camera, w: number, h: number) {
     if (!this.group.visible) return;
     let k = 0;
     for (const hand of ['L', 'R'] as Hand[]) {

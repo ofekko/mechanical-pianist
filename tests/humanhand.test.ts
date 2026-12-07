@@ -1,0 +1,171 @@
+import { describe, expect, test } from 'vitest';
+import * as THREE from 'three';
+import { NodeIO } from '@gltf-transform/core';
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { planChecked } from '../src/app/plan';
+import { buildScore, readMidi } from '../src/interpretation/MidiEngine';
+import { composePhrase, composeNocturne, midiBytes } from '../src/interpretation/demoPiece';
+import { FINGERS, REST_FINGER_POSES, REST_THUMB_POSE, REST_TIPS, THUMB, fingerFK, thumbFK } from '../src/core/handGeometry';
+import { solveFinger, solveThumb } from '../src/performance/HandIK';
+import { CONTACT, HumanHandRig, calibrate, mirrorModel } from '../src/presentation/HumanHandRig';
+import { HANDS_KEY, loadHandsPref, resolveHandsPref } from '../src/presentation/HandView';
+import type { HandPose } from '../src/performance/HandPoser';
+import type { Hand } from '../src/core/types';
+
+/** the processed asset's skeleton as three.js bones (no WebGL, no textures) */
+async function skeleton(): Promise<THREE.Object3D> {
+  const doc = await new NodeIO().registerExtensions(ALL_EXTENSIONS).read('public/assets/human_hand.glb');
+  const scene = new THREE.Group();
+  const make = (n: ReturnType<typeof doc.getRoot>['listNodes'] extends () => (infer N)[] ? N : never): THREE.Object3D => {
+    const o = new THREE.Bone();
+    o.name = n.getName();
+    o.position.fromArray(n.getTranslation());
+    o.quaternion.fromArray(n.getRotation());
+    o.scale.fromArray(n.getScale());
+    for (const c of n.listChildren()) o.add(make(c));
+    return o;
+  };
+  for (const n of doc.getRoot().listScenes()[0].listChildren()) scene.add(make(n));
+  return scene;
+}
+
+const v = new THREE.Vector3();
+const restPose = { wrist: [0, 0, 0], rot: [1, 0, 0, 0, 1, 0, 0, 0, 1], fingers: REST_FINGER_POSES, thumb: REST_THUMB_POSE } as unknown as HandPose;
+
+describe('human hand rig', { timeout: 120000 }, () => {
+  test('calibration: scale from the rest tip spread (0.0735 m); at the contact pose the five tips are on the robot\'s; at rest within a few mm', async () => {
+    const tpl = await skeleton();
+    const cal = calibrate(tpl);
+    const rig = new HumanHandRig(tpl.clone(true), 'R', cal);
+    const at = (f: number): [number, number, number] => [0, 1, 2].map((k) => REST_TIPS[f][k] + CONTACT[f - 1][k]) as [number, number, number];
+    const contact = { ...restPose, fingers: FINGERS.map((_, i) => solveFinger(i, at(i + 2))), thumb: solveThumb(at(1)) } as unknown as HandPose;
+    rig.apply(contact);
+    const robotTips = [thumbFK(THUMB, contact.thumb)[3], ...FINGERS.map((f, i) => fingerFK(f, contact.fingers[i])[3])];
+    for (let i = 0; i < 5; i++) expect(rig.tipWorld(i, v).distanceTo(new THREE.Vector3(...robotTips[i]))).toBeLessThan(1e-6);
+    rig.apply(restPose);
+    const rest = [0, 1, 2, 3, 4].map((i) => rig.tipWorld(i, v).distanceTo(new THREE.Vector3(...REST_TIPS[i + 1])) * 1000);
+    console.log(`[human hand] rest-pose tip offsets (thumb..little) ${rest.map((x) => x.toFixed(1)).join(' / ')} mm`);
+    for (const e of rest) expect(e).toBeLessThan(15);
+    expect(REST_TIPS[5][0] - REST_TIPS[2][0]).toBeCloseTo(0.0735, 3);
+    console.log(`[human hand] scale ${cal.scale.toFixed(5)} (model cm → m), offset ${cal.offset.toArray().map((x) => x.toFixed(4))} m, Base bones moved (thumb..little) ${cal.moved.map((m) => (m * 1000).toFixed(1)).join(' / ')} mm`);
+    expect(cal.scale).toBeGreaterThan(0.007);
+    expect(cal.scale).toBeLessThan(0.014);
+  });
+
+  test('the left hand is the exact mirror of the right (baked mirror, no negative scale)', async () => {
+    const tpl = await skeleton();
+    const cal = calibrate(tpl);
+    const R = new HumanHandRig(tpl.clone(true), 'R', cal);
+    const L = new HumanHandRig(tpl.clone(true), 'L', cal);
+    const pose = { ...restPose, wrist: [0.1, 0.05, -0.02], rot: new THREE.Matrix3().setFromMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0.2, -0.3, 0.1))).transpose().elements } as unknown as HandPose;
+    R.apply(pose);
+    L.apply(pose);
+    const a = new THREE.Vector3();
+    for (let i = 0; i < 5; i++) {
+      R.tipWorld(i, a).sub(new THREE.Vector3(0.1, 0.05, -0.02));
+      L.tipWorld(i, v).sub(new THREE.Vector3(0.1, 0.05, -0.02));
+      expect(v.x).toBeCloseTo(-a.x, 9);
+      expect(v.y).toBeCloseTo(a.y, 9);
+      expect(v.z).toBeCloseTo(a.z, 9);
+    }
+    L.root.traverse((o) => expect(o.scale.x).toBeGreaterThan(0));
+  });
+
+  test('a mirrored mesh: x negated, winding and tangent handedness flipped, inverse binds conjugated', () => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([1, 0, 0, 0, 1, 0, 0, 0, 1], 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute([1, 0, 0, 1, 0, 0, 1, 0, 0], 3));
+    g.setAttribute('tangent', new THREE.Float32BufferAttribute([0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1], 4));
+    g.setIndex([0, 1, 2]);
+    const bone = new THREE.Bone();
+    bone.position.set(2, 0, 0);
+    bone.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.5);
+    const root = new THREE.Group();
+    root.add(bone);
+    root.updateMatrixWorld(true);
+    const mesh = new THREE.SkinnedMesh(g, new THREE.MeshBasicMaterial());
+    root.add(mesh);
+    mesh.bind(new THREE.Skeleton([bone]));
+    mirrorModel(root);
+    expect(Array.from(mesh.geometry.getAttribute('position').array).slice(0, 3)).toEqual([-1, 0, 0]);
+    expect(Array.from(mesh.geometry.getIndex()!.array)).toEqual([0, 2, 1]);
+    expect(mesh.geometry.getAttribute('tangent').getW(0)).toBe(-1);
+    expect(g.getAttribute('position').getX(0)).toBe(1); // the original is untouched
+    root.updateMatrixWorld(true);
+    const e = bone.matrixWorld.clone().multiply(mesh.skeleton.boneInverses[0]).elements;
+    e.forEach((x, i) => expect(x).toBeCloseTo(new THREE.Matrix4().elements[i], 9));
+  });
+
+  // the acceptance measure: on slow pieces, the human tip against the planned target, at sample times
+  for (const [name, make] of [
+    ['phrase', composePhrase],
+    ['nocturne', composeNocturne],
+  ] as const) {
+    test(`tips track the planned keys (${name}): fingertip-to-target error at sample times`, async () => {
+      const tpl = await skeleton();
+      const cal = calibrate(tpl);
+      const rigs: Record<Hand, HumanHandRig> = { R: new HumanHandRig(tpl.clone(true), 'R', cal), L: new HumanHandRig(tpl.clone(true), 'L', cal) };
+      const score = buildScore(readMidi(midiBytes(make()), `${name}.mid`));
+      const { timeline } = planChecked(score);
+      const dur = Math.min(score.duration, 60);
+      const on: number[] = [];
+      const all: number[] = [];
+      const robot: number[] = [];
+      const perFinger = [0, 0, 0, 0, 0, 0];
+      const t2 = new THREE.Vector3();
+      for (let t = 0.5; t < dur; t += 0.05) {
+        const frame = timeline.evaluate(t);
+        for (const h of ['L', 'R'] as Hand[]) {
+          const p = frame.hands[h];
+          rigs[h].apply(p);
+          for (let f = 1; f <= 5; f++) {
+            const s = p.states[f];
+            rigs[h].tipWorld(f - 1, v);
+            const e = v.distanceTo(t2.fromArray(s.target));
+            all.push(v.distanceTo(t2.fromArray(s.tip)));
+            if (s.phase === 'attack' || s.phase === 'hold') {
+              on.push(e);
+              perFinger[f] = Math.max(perFinger[f], e);
+              robot.push(t2.fromArray(s.tip).distanceTo(new THREE.Vector3().fromArray(s.target)));
+            }
+          }
+        }
+      }
+      const stat = (a: number[]) => {
+        const s = [...a].sort((x, y) => x - y);
+        return { max: s[s.length - 1] * 1000, p95: s[Math.floor(0.95 * (s.length - 1))] * 1000, mean: (a.reduce((x, y) => x + y, 0) / a.length) * 1000, n: a.length };
+      };
+      const s = stat(on), r = stat(robot), a = stat(all);
+      console.log(`[human hand] ${name}: fingers on keys, human tip → planned target: max ${s.max.toFixed(1)} mm, p95 ${s.p95.toFixed(1)} mm, mean ${s.mean.toFixed(1)} mm (n ${s.n}; max per digit thumb..little ${perFinger.slice(1).map((x) => (x * 1000).toFixed(1)).join(' / ')}); robot tip → target max ${r.max.toFixed(1)} mean ${r.mean.toFixed(1)} mm; all fingers, human tip → robot tip: max ${a.max.toFixed(1)} mean ${a.mean.toFixed(1)} mm`);
+      expect(s.n).toBeGreaterThan(50);
+      // measured, not tuned to pass: see the log line; the bounds catch a regression
+      expect(s.mean).toBeLessThan(5);
+      expect(s.p95).toBeLessThan(10);
+      expect(s.max).toBeLessThan(30);
+    });
+  }
+
+  test('apply() allocates nothing: the pose is all preallocated quaternions (static check)', async () => {
+    const src = (await import('node:fs')).readFileSync('src/presentation/HumanHandRig.ts', 'utf8');
+    const body = src.slice(src.indexOf('  apply(p: HandPose) {'), src.indexOf('/** both hands from the loaded scene'));
+    expect(body).not.toMatch(/new |\.clone\(|\[\s*\.\.\.|\.map\(|=>/);
+  });
+});
+
+describe('hands preference', () => {
+  const store = (initial?: string) => {
+    const data = new Map<string, string>(initial === undefined ? [] : [[HANDS_KEY, initial]]);
+    return { data, getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, x: string) => void data.set(k, x) };
+  };
+  test('robot by default; ?hands= wins and is remembered; junk is robot', () => {
+    expect(loadHandsPref(null)).toBe('robot');
+    expect(loadHandsPref(store())).toBe('robot');
+    expect(loadHandsPref(store('nonsense'))).toBe('robot');
+    const s = store();
+    expect(resolveHandsPref(new URLSearchParams('hands=human'), s)).toBe('human');
+    expect(resolveHandsPref(new URLSearchParams(''), s)).toBe('human');
+    expect(resolveHandsPref(new URLSearchParams('hands=robot'), s)).toBe('robot');
+    expect(resolveHandsPref(new URLSearchParams('hands=x'), s)).toBe('robot');
+    expect(loadHandsPref({ getItem: () => { throw new Error('denied'); }, setItem: () => {} })).toBe('robot');
+  });
+});
