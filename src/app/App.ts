@@ -13,6 +13,7 @@ import { CinematicCamera, DEFAULT_FRAMING, sameView, type CameraMode, type Camer
 import { DebugOverlay } from '../presentation/DebugOverlay';
 import { FreeCamera } from '../presentation/FreeCamera';
 import { FallingNotes, resolveNotesPref, saveNotesPref } from '../presentation/FallingNotes';
+import { loadColors, resetColors, saveColors, type HandColors } from '../presentation/noteColors';
 import { FreeCamInput } from '../ui/FreeCamInput';
 import { DEFAULT_LIGHTS, type LightSettings } from '../presentation/Environment';
 import { DEFAULT_LOOK, SceneRenderer, shutterTime } from '../presentation/SceneRenderer';
@@ -118,6 +119,7 @@ export class App {
       if (!this.playing) this.renderNow();
     };
     this.notesOn = resolveNotesPref(this.params, storage());
+    this.fallingNotes.setColors(loadColors(storage()));
     this.audio = new AudioEngine(import.meta.env.BASE_URL);
     this.audio.onStatus = () => this.emit('audio');
     // the viewer's own settings from last time (ignored with ?settings=default, for tools)
@@ -589,6 +591,23 @@ export class App {
     this.emit('view');
   }
 
+  /** the falling notes' colours per hand (remembered; visual only) */
+  get noteColors(): HandColors {
+    return this.fallingNotes.currentColors;
+  }
+
+  setNoteColors(c: HandColors) {
+    this.fallingNotes.setColors(saveColors(c, storage()));
+    this.invalidate();
+    this.emit('view');
+  }
+
+  resetNoteColors() {
+    this.fallingNotes.setColors(resetColors(storage()));
+    this.invalidate();
+    this.emit('view');
+  }
+
   /** the free camera in or out (out: back to the view it was entered from) */
   toggleFree() {
     this.setCamera(this.camView === 'free' ? this.freeFrom : 'free');
@@ -666,7 +685,7 @@ export class App {
     this.frame = frame;
     this.view.update(frame);
     // the same t as the picture: a pure function of it, so a paused or exported frame is exact
-    this.fallingNotes.sync(t, this.piece.perf.notes, frame.keys, this.notesOn, this.view.look.glow);
+    this.fallingNotes.sync(t, this.piece.perf.notes, frame.keys, this.notesOn, this.view.look.glow, this.piece.perf.score);
     this.view.camera.position.copy(cam.position);
     this.view.camera.lookAt(cam.target);
     this.view.camera.updateMatrixWorld();
