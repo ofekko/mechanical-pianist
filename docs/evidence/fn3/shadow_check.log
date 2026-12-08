@@ -1,0 +1,45 @@
+{
+ "three": true,
+ "lights": 2,
+ "maps": [
+  {
+   "light": "DirectionalLight",
+   "size": "2048x2048",
+   "on": "b92a83d3",
+   "off": "b92a83d3",
+   "range": [
+    0.000006786547601222992,
+    1
+   ],
+   "differing": 0
+  },
+  {
+   "light": "DirectionalLight",
+   "size": "1024x1024",
+   "on": "279c9dc5",
+   "off": "279c9dc5",
+   "range": [
+    1,
+    1
+   ],
+   "differing": 0
+  }
+ ],
+ "on": {
+  "drawn": 242,
+  "notes": [],
+  "visible": true,
+  "notesPosed": {
+   "bars": 13,
+   "halos": 13,
+   "flashes": 1,
+   "embers": 23
+  }
+ },
+ "off": {
+  "drawn": 242,
+  "notes": [],
+  "visible": false
+ },
+ "castersUnderNotes": []
+}
