@@ -7,24 +7,21 @@ const REPS = +(process.argv[3] || 3);
   const rows = [];
   for (const kind of ['human', 'human2'])
     for (const tier of ['high', 'low'])
-      for (const webp of [false, true])
         for (let r = 0; r < REPS; r++) {
           const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
           const logs = [];
           page.on('console', (m) => logs.push(m.text()));
-          await page.goto(base + '?demo=nocturne&ui=0&quality=low&hands=robot');
+          await page.goto(base + '?demo=nocturne&ui=0&quality=low&hands=robot', { timeout: 240000 });
           await page.waitForFunction('window.__ready === true', null, { timeout: 300000 });
-          const res = await page.evaluate(async ([kind, tier, webp]) => {
+          const res = await page.evaluate(async ([kind, tier]) => {
             const v = window.app.view;
-            if (webp) v.ktx2Loader = null;
             const t0 = performance.now();
             await v.setHandKind(kind, tier);
             const total = performance.now() - t0;
-            const k = v.ktx2Loader;
-            return { ...v.humanLoadInfo[kind], total, cfg: k ? k.workerConfig : null };
-          }, [kind, tier, webp]);
-          rows.push({ kind, tier, webp, ...res });
-          console.log(JSON.stringify({ kind, tier, webp, file: res.file, kb: Math.round(res.bytes / 1024), fetchMs: Math.round(res.fetchMs), parseMs: Math.round(res.parseMs), totalMs: Math.round(res.total), cfg: r === 0 && !webp ? res.cfg : undefined }));
+            return { ...v.humanLoadInfo[kind], total };
+          }, [kind, tier]);
+          rows.push({ kind, tier, ...res });
+          console.log(JSON.stringify({ kind, tier, file: res.file, kb: Math.round(res.bytes / 1024), fetchMs: Math.round(res.fetchMs), parseMs: Math.round(res.parseMs), totalMs: Math.round(res.total) }));
           const errs = logs.filter((l) => /error|warn/i.test(l));
           if (errs.length) console.log(errs.slice(0, 5).join('\n'));
           await page.close();

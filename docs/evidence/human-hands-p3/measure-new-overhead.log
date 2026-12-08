@@ -1,12 +1,12 @@
-human  golden    hand px 32837  luma 0.164  R/G 2.95  G/B 2.27  B/G 0.44  >0.95 0.00%  keys luma 0.331 (169533 px)  fill 0.46/0.64  dist 0.91/0.84
-human  studio    hand px 32837  luma 0.271  R/G 1.95  G/B 1.29  B/G 0.78  >0.95 0.00%  keys luma 0.410 (169533 px)  fill 0.28/0.38  dist 0.91/0.84
-human  faded     hand px 32837  luma 0.262  R/G 1.56  G/B 1.23  B/G 0.81  >0.95 0.00%  keys luma 0.353 (169533 px)  fill 0.37/0.51  dist 0.91/0.84
-human  moonlight hand px 32837  luma 0.142  R/G 1.88  G/B 0.80  B/G 1.25  >0.95 0.00%  keys luma 0.303 (169533 px)  fill 0.32/0.45  dist 0.91/0.84
-human  noir      hand px 32837  luma 0.105  R/G 1.00  G/B 1.00  B/G 1.00  >0.95 0.00%  keys luma 0.343 (169533 px)  fill 0.37/0.51  dist 0.91/0.84
-human  noir-cyan hand px 32837  luma 0.120  R/G 1.00  G/B 1.00  B/G 1.00  >0.95 0.00%  keys luma 0.341 (169533 px)  fill 0.37/0.51  dist 0.91/0.84
-human2 golden    hand px 43352  luma 0.132  R/G 4.50  G/B 3.97  B/G 0.25  >0.95 0.00%  keys luma 0.329 (168825 px)  fill 0.46/0.64  dist 0.91/0.84
-human2 studio    hand px 43352  luma 0.223  R/G 2.51  G/B 1.85  B/G 0.54  >0.95 0.00%  keys luma 0.408 (168825 px)  fill 0.28/0.38  dist 0.91/0.84
-human2 faded     hand px 43352  luma 0.231  R/G 1.73  G/B 1.25  B/G 0.80  >0.95 0.00%  keys luma 0.352 (168825 px)  fill 0.37/0.51  dist 0.91/0.84
-human2 moonlight hand px 43352  luma 0.107  R/G 2.69  G/B 1.01  B/G 0.99  >0.95 0.00%  keys luma 0.302 (168825 px)  fill 0.32/0.45  dist 0.91/0.84
-human2 noir      hand px 43352  luma 0.054  R/G 1.00  G/B 1.00  B/G 1.00  >0.95 0.00%  keys luma 0.341 (168825 px)  fill 0.37/0.51  dist 0.91/0.84
-human2 noir-cyan hand px 43352  luma 0.066  R/G 1.00  G/B 1.00  B/G 1.00  >0.95 0.00%  keys luma 0.340 (168825 px)  fill 0.37/0.51  dist 0.91/0.84
+human_hand.glb human  golden    hand px 32837  luma 0.081  R/G 5.20  G/B 3.57  B/G 0.28  >0.95 0.00%  keys luma 0.330 (169533 px)  fill 0.00/0.00  dist 0.91/0.84
+human_hand.glb human  studio    hand px 32837  luma 0.218  R/G 2.13  G/B 1.36  B/G 0.74  >0.95 0.00%  keys luma 0.410 (169533 px)  fill 0.00/0.00  dist 0.91/0.84
+human_hand.glb human  faded     hand px 32837  luma 0.209  R/G 1.60  G/B 1.26  B/G 0.79  >0.95 0.00%  keys luma 0.353 (169533 px)  fill 0.00/0.00  dist 0.91/0.84
+human_hand.glb human  moonlight hand px 32837  luma 0.082  R/G 2.45  G/B 0.73  B/G 1.37  >0.95 0.00%  keys luma 0.302 (169533 px)  fill 0.00/0.00  dist 0.91/0.84
+human_hand.glb human  noir      hand px 32837  luma 0.049  R/G 1.00  G/B 1.00  B/G 1.00  >0.95 0.00%  keys luma 0.345 (169533 px)  fill 0.00/0.00  dist 0.91/0.84
+human_hand.glb human  noir-cyan hand px 32837  luma 0.059  R/G 1.00  G/B 1.00  B/G 1.00  >0.95 0.00%  keys luma 0.345 (169533 px)  fill 0.00/0.00  dist 0.91/0.84
+human_hand_2.glb human2 golden    hand px 43352  luma 0.068  R/G 7.78  G/B 3.94  B/G 0.25  >0.95 0.00%  keys luma 0.329 (168825 px)  fill 0.00/0.00  dist 0.91/0.84
+human_hand_2.glb human2 studio    hand px 43352  luma 0.178  R/G 2.68  G/B 2.15  B/G 0.47  >0.95 0.00%  keys luma 0.408 (168825 px)  fill 0.00/0.00  dist 0.91/0.84
+human_hand_2.glb human2 faded     hand px 43352  luma 0.184  R/G 1.74  G/B 1.29  B/G 0.77  >0.95 0.00%  keys luma 0.351 (168825 px)  fill 0.00/0.00  dist 0.91/0.84
+human_hand_2.glb human2 moonlight hand px 43352  luma 0.059  R/G 3.79  G/B 0.97  B/G 1.04  >0.95 0.00%  keys luma 0.301 (168825 px)  fill 0.00/0.00  dist 0.91/0.84
+human_hand_2.glb human2 noir      hand px 43352  luma 0.026  R/G 1.00  G/B 1.00  B/G 1.00  >0.95 0.00%  keys luma 0.344 (168825 px)  fill 0.00/0.00  dist 0.91/0.84
+human_hand_2.glb human2 noir-cyan hand px 43352  luma 0.032  R/G 1.00  G/B 1.00  B/G 1.00  >0.95 0.00%  keys luma 0.344 (168825 px)  fill 0.00/0.00  dist 0.91/0.84

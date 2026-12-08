@@ -3,11 +3,11 @@
 All renders: headless Chromium with SwiftShader (ANGLE), on the box, from `vite` dev servers
 for this branch and for main 4e0c9ce, `public/plans` moved aside, `?settings=default`.
 
-## Lighting spec targets (DESIGN_SPEC_p3_lighting.md)
+## Lighting spec targets (Designer's final lighting revision, calibration D)
 
 `target-table.md`; raw numbers in `measure-*.log` (script `measure.cjs`).
 
-- Shot: `?demo=etudes&t=10.25&camera=follow&quality=medium` (high tier, KTX2), 960×540, both
+- Shot: `?demo=etudes&t=10.25&camera=follow&quality=medium` (high tier, WebP), 960×540, both
   models at the same moment; the preset is set with `app.setStyle(id)` and the frame re-rendered.
 - Pixels: the final frame (after post / grade), read with `gl.readPixels`, 8-bit sRGB.
 - Hand-ID mask: a second render of the same camera into a render target with every mesh
@@ -31,9 +31,8 @@ the 12 probe stateHashes equal main's.
 ## Assets, load and parse
 
 `load-table.md` (median of 3 cold page loads per variant, `load-times.cjs`): `fetchMs` = fetch +
-arrayBuffer from the local vite server; `parseMs` = `GLTFLoader.parseAsync` (for KTX2 this includes
-the Basis transcoder's start-up and the transcode to BC7/BC3 on SwiftShader; for WebP the image
-decode and GPU upload happen later, at first render, so the WebP numbers are not like for like).
+arrayBuffer from the local vite server; `parseMs` = `GLTFLoader.parseAsync` (the WebP image decode and GPU upload happen later, at first render).
+KTX2/Basis was dropped in the fix round: both tiers are WebP only.
 
 ## Stills
 

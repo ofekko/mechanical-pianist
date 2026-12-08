@@ -1,10 +1,16 @@
-| model | tier | file | size | fetch ms | parse+transcode ms | setHandKind total ms |
-|---|---|---|---|---|---|---|
-| H1 | high | `human_hand.ktx2.glb` | 2548 KB | 39 | 411 | 478 |
-| H1 | high | `human_hand.glb` (WebP fallback) | 807 KB | 27 | 112 | 144 |
-| H1 | low | `human_hand_low.ktx2.glb` | 1082 KB | 25 | 271 | 312 |
-| H1 | low | `human_hand_1k.glb` (WebP fallback) | 680 KB | 27 | 47 | 84 |
-| H2 | high | `human_hand_2.ktx2.glb` | 2805 KB | 36 | 488 | 556 |
-| H2 | high | `human_hand_2.glb` (WebP fallback) | 499 KB | 27 | 170 | 204 |
-| H2 | low | `human_hand_2_low.ktx2.glb` | 864 KB | 13 | 285 | 314 |
-| H2 | low | `human_hand_2_1k.glb` (WebP fallback) | 324 KB | 19 | 33 | 64 |
+# Human hand assets: WebP only, sizes and load times (fix round)
+
+KTX2/Basis is dropped. Both tiers are WebP GLBs: high = `<name>.glb` (2048² WebP, full mesh), low = `<name>_low.glb` (1024² WebP, ~50% of the triangles).
+
+Median of 3 cold page loads per variant, `load-times.cjs`, headless Chromium with SwiftShader on the box, local vite dev server (5191).
+`fetch` = fetch + arrayBuffer; `parse` = `GLTFLoader.parseAsync` (the WebP image decode and GPU upload happen later, at first render); `total` = `setHandKind` start to finish.
+
+| model | tier | file | size | triangles | textures | fetch ms | parse ms | total ms |
+|---|---|---|---|---|---|---|---|---|
+| H1 | high | `human_hand.glb` | 826,436 B (807 KB) | 7989 | 3 × 2048² WebP | 27 | 121 | 160 |
+| H1 | low | `human_hand_low.glb` | 546,696 B (534 KB) | 3992 | 3 × 1024² WebP | 14 | 53 | 81 |
+| H2 | high | `human_hand_2.glb` | 511,264 B (499 KB) | 5172 | 5 × 2048² WebP | 19 | 152 | 185 |
+| H2 | low | `human_hand_2_low.glb` | 220,160 B (215 KB) | 2586 | 5 × 1024² WebP | 4 | 37 | 50 |
+
+Per-run totals (ms): H1 high 185 / 160 / 150; H1 low 41 / 92 / 81; H2 high 173 / 319 / 185; H2 low 100 / 50 / 35. Raw: `load-times.log`.
+No `.ktx2` files or `basis/` transcoder remain in `public/` or `dist/` (`tests/hand-assets.test.ts` checks the repository).
