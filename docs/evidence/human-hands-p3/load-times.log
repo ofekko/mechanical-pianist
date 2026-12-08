@@ -1,0 +1,12 @@
+{"kind":"human","tier":"high","file":"human_hand.glb","kb":807,"fetchMs":34,"parseMs":143,"totalMs":185}
+{"kind":"human","tier":"high","file":"human_hand.glb","kb":807,"fetchMs":19,"parseMs":121,"totalMs":160}
+{"kind":"human","tier":"high","file":"human_hand.glb","kb":807,"fetchMs":27,"parseMs":111,"totalMs":150}
+{"kind":"human","tier":"low","file":"human_hand_low.glb","kb":534,"fetchMs":7,"parseMs":28,"totalMs":41}
+{"kind":"human","tier":"low","file":"human_hand_low.glb","kb":534,"fetchMs":14,"parseMs":59,"totalMs":92}
+{"kind":"human","tier":"low","file":"human_hand_low.glb","kb":534,"fetchMs":18,"parseMs":53,"totalMs":81}
+{"kind":"human2","tier":"high","file":"human_hand_2.glb","kb":499,"fetchMs":22,"parseMs":143,"totalMs":173}
+{"kind":"human2","tier":"high","file":"human_hand_2.glb","kb":499,"fetchMs":16,"parseMs":292,"totalMs":319}
+{"kind":"human2","tier":"high","file":"human_hand_2.glb","kb":499,"fetchMs":19,"parseMs":152,"totalMs":185}
+{"kind":"human2","tier":"low","file":"human_hand_2_low.glb","kb":215,"fetchMs":14,"parseMs":81,"totalMs":100}
+{"kind":"human2","tier":"low","file":"human_hand_2_low.glb","kb":215,"fetchMs":4,"parseMs":37,"totalMs":50}
+{"kind":"human2","tier":"low","file":"human_hand_2_low.glb","kb":215,"fetchMs":4,"parseMs":25,"totalMs":35}

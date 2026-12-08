@@ -1,23 +1,23 @@
 // Turns the downloaded human hand (Sketchfab "First Person Hand - VR Ready",
 // glTF + bin + 4k PNGs, not committed) into the app's assets, without Blender:
-//   public/assets/human_hand.glb     2048² WebP textures (desktop, high quality)
-//   public/assets/human_hand_1k.glb  1024² WebP textures (phones, medium and low)
+//   public/assets/human_hand*.glb    WebP, high and low tier: see
+//                                    tools/human-hand-variants.mjs
 // The OpenSceneGraph/Sketchfab wrapper nodes (whose rotations cancel), the
 // cameras and the animation are dropped; the skeleton (Wrist_00 and its 21
 // bones, centimetres, bones along +X) and the skinned mesh go to the scene root.
-// Only core glTF and EXT_texture_webp remain, which three.js's GLTFLoader reads
-// without extra decoders. Usage: node tools/process-human-hand.mjs [model dir]
+// Only core glTF plus EXT_texture_webp remain.
+// Usage: node tools/process-human-hand.mjs [model dir]
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { dedup, prune, textureCompress } from '@gltf-transform/functions';
+import { dedup, prune } from '@gltf-transform/functions';
+import { writeVariants } from './human-hand-variants.mjs';
 import sharp from 'sharp';
-import { statSync } from 'node:fs';
 
 const SRC = process.argv[2] || '/workspace/human-hands/model';
 const OUT = new URL('../public/assets/', import.meta.url).pathname;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ sharp });
 
-async function build(size, file) {
+async function prepare() {
   const doc = await io.read(`${SRC}/scene.gltf`);
   const root = doc.getRoot();
   const scene = root.getDefaultScene() || root.listScenes()[0];
@@ -44,14 +44,8 @@ async function build(size, file) {
   // three.js does not render volume / diffuse transmission without transmission: drop them
   for (const ext of root.listExtensionsUsed()) if (!['KHR_materials_specular', 'EXT_texture_webp'].includes(ext.extensionName)) ext.dispose();
   doc.getRoot().getAsset().generator = 'tools/process-human-hand.mjs';
-  await doc.transform(
-    prune(),
-    dedup(),
-    textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [size, size], quality: 82 }),
-  );
-  await io.write(OUT + file, doc);
-  console.log(`${file}: ${(statSync(OUT + file).size / 1024).toFixed(0)} KB`);
+  await doc.transform(prune(), dedup());
+  return doc;
 }
 
-await build(2048, 'human_hand.glb');
-await build(1024, 'human_hand_1k.glb');
+await writeVariants(io, prepare, OUT, 'human_hand');

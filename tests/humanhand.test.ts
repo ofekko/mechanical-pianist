@@ -12,7 +12,7 @@ import { handCapsules, segmentDistance, type Capsule } from '../src/performance/
 import { readFileSync } from 'node:fs';
 import { defaultTrackSelection } from '../src/interpretation/MidiEngine';
 import { createHash } from 'node:crypto';
-import { HANDS_KEY, loadHandsPref, resolveHandsPref } from '../src/presentation/HandView';
+import { DEFAULT_HANDS, HANDS_KEY, loadHandsPref, resolveHandsPref } from '../src/presentation/HandView';
 import type { HandPose } from '../src/performance/HandPoser';
 import type { Hand } from '../src/core/types';
 
@@ -200,13 +200,15 @@ describe('human hand rig', { timeout: 120000 }, () => {
         console.log(`[${tag}] ${name}: fingers on keys, human tip → planned target: max ${s.max.toFixed(1)} mm, p95 ${s.p95.toFixed(1)} mm, mean ${s.mean.toFixed(1)} mm (n ${s.n}; max per digit thumb..little ${perFinger.slice(1).map((x) => (x * 1000).toFixed(1)).join(' / ')}); robot tip → target max ${r.max.toFixed(1)} mean ${r.mean.toFixed(1)} mm; all fingers, human tip → robot tip: max ${a.max.toFixed(1)} mean ${a.mean.toFixed(1)} mm`);
         expect(s.n).toBeGreaterThan(50);
         // measured, not tuned to pass: see the log line; the bounds catch a regression
-        // phase 2 (retarget onto the robot's tip): under 8 mm everywhere
-        // Human 2's thumb is short for the robot's: its knuckle shift is a
-        // compromise with the close-hand clearance below (see HUMAN_2.knuckleShift)
-        const lim = profile === HUMAN_1 ? { mean: 1.5, p95: 4, max: 8 } : { mean: 1.5, p95: 6.5, max: 9 };
+        // phase 2 (retarget onto the robot's tip): under 8 mm (H1) / 9 mm (H2);
+        // phase 3 (REACH 0.99 and the knuckle slide, KNUCKLE_SLIDE): measured
+        // H1 nocturne max 3.7 (thumb 0.1, little 3.7), H2 3.3 (thumb 2.5, little 3.3), p95 ≤ 0.1, mean ≤ 0.1
+        const lim = profile === HUMAN_1 ? { mean: 0.3, p95: 0.5, max: 4.5, thumb: 0.5, little: 4.5 } : { mean: 0.3, p95: 0.5, max: 4, thumb: 3, little: 4 };
         expect(s.mean).toBeLessThan(lim.mean);
         expect(s.p95).toBeLessThan(lim.p95);
         expect(s.max).toBeLessThan(lim.max);
+        expect(perFinger[1] * 1000).toBeLessThan(lim.thumb);
+        expect(perFinger[5] * 1000).toBeLessThan(lim.little);
       });
     }
 
@@ -270,10 +272,11 @@ describe('human hand rig', { timeout: 120000 }, () => {
     for (const p of [HUMAN_1, HUMAN_2]) for (const n of [p.wrist, ...p.thumb, ...p.digits.flat(), ...p.forearm, ...Object.keys(p.tipLocal)]) expect(n).toMatch(/^[^.[\]:/\s]+$/);
   });
 
-  // the profile refactor (Human 2) must leave Human 1 exactly as it was: every
-  // calibration constant and every node's world matrix over the nocturne's
-  // first minute, both hands, hashed bit for bit (the value from main at 057d79e)
-  test('Human 1 is bit-identical to before the model profiles', async () => {
+  // Human 1's pose, bit for bit: every calibration constant and every node's
+  // world matrix over the nocturne's first minute, both hands, hashed. Phase 2's
+  // value (main 057d79e…4e0c9ce) was dc288142…db66b; phase 3's tip tightening
+  // (REACH 0.97 → 0.99, KNUCKLE_SLIDE) changes it deliberately to 4efc6a56…20a9.
+  test('Human 1 pose hash (bit for bit; changed deliberately by the phase 3 tip tightening)', async () => {
     const tpl = await skeleton();
     const cal = calibrate(tpl);
     const h = createHash('sha256');
@@ -290,7 +293,7 @@ describe('human hand rig', { timeout: 120000 }, () => {
         rigs[hd].root.traverse((o) => f64(o.matrixWorld.elements));
       }
     }
-    expect(h.digest('hex')).toBe('dc288142b20e76e3278c99602e75129da9215ce3a76dc03691a95631671db66b');
+    expect(h.digest('hex')).toBe('4efc6a56f5a5f5188c0c51e63256dfd287e5b75235bd6b46c2338717ae1b20a9');
   });
 
   test('apply() allocates nothing: the pose is all preallocated quaternions (static check)', async () => {
@@ -305,21 +308,25 @@ describe('hands preference', () => {
     const data = new Map<string, string>(initial === undefined ? [] : [[HANDS_KEY, initial]]);
     return { data, getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, x: string) => void data.set(k, x) };
   };
-  test('robot by default; ?hands= wins and is remembered; junk is robot', () => {
-    expect(loadHandsPref(null)).toBe('robot');
-    expect(loadHandsPref(store())).toBe('robot');
-    expect(loadHandsPref(store('nonsense'))).toBe('robot');
+  // phase 3: Human 1 is the default for anyone without a (valid) saved choice; a saved robot or human2 and ?hands= still win
+  test('Human 1 by default; ?hands= wins and is remembered; a saved robot stays robot; junk is Human 1', () => {
+    expect(DEFAULT_HANDS).toBe('human');
+    expect(loadHandsPref(null)).toBe('human');
+    expect(loadHandsPref(store())).toBe('human');
+    expect(loadHandsPref(store('nonsense'))).toBe('human');
+    expect(loadHandsPref(store('robot'))).toBe('robot');
+    expect(resolveHandsPref(new URLSearchParams(''), store('robot'))).toBe('robot');
     const s = store();
     expect(resolveHandsPref(new URLSearchParams('hands=human'), s)).toBe('human');
     expect(resolveHandsPref(new URLSearchParams(''), s)).toBe('human');
     expect(resolveHandsPref(new URLSearchParams('hands=robot'), s)).toBe('robot');
-    expect(resolveHandsPref(new URLSearchParams('hands=x'), s)).toBe('robot');
+    expect(resolveHandsPref(new URLSearchParams('hands=x'), s)).toBe('robot'); // junk in the URL: the saved robot
     // the second human model; a stored 'human' is still the first
     const s2 = store();
     expect(resolveHandsPref(new URLSearchParams('hands=human2'), s2)).toBe('human2');
     expect(s2.getItem(HANDS_KEY)).toBe('human2');
     expect(loadHandsPref(s2)).toBe('human2');
     expect(loadHandsPref(store('human'))).toBe('human');
-    expect(loadHandsPref({ getItem: () => { throw new Error('denied'); }, setItem: () => {} })).toBe('robot');
+    expect(loadHandsPref({ getItem: () => { throw new Error('denied'); }, setItem: () => {} })).toBe('human');
   });
 });

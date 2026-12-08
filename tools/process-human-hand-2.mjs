@@ -1,7 +1,7 @@
 // Turns the second human hand model (glTF + bin, a mirrored pair of hands
 // with sleeved forearms, not committed) into the app's assets, without Blender:
-//   public/assets/human_hand_2.glb     2048² WebP textures (desktop, high quality)
-//   public/assets/human_hand_2_1k.glb  1024² WebP textures (phones, medium and low)
+//   public/assets/human_hand_2*.glb    WebP, high and low tier: see
+//                                      tools/human-hand-variants.mjs
 // Kept: the right hand (.R joints, with its forearm and sleeve; the left is
 // baked from it at load, as for the first model), in metres, already in the
 // robot's frame (fingers -Z, back of the hand +Y), bones along +Y. Dropped:
@@ -19,9 +19,10 @@
 // Usage: node tools/process-human-hand-2.mjs [model dir]
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { compactPrimitive, dedup, prune, textureCompress } from '@gltf-transform/functions';
+import { compactPrimitive, dedup, prune } from '@gltf-transform/functions';
+import { writeVariants } from './human-hand-variants.mjs';
 import sharp from 'sharp';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 const SRC = process.argv[2] || '/workspace/human-hands-2/model';
 const OUT = new URL('../public/assets/', import.meta.url).pathname;
@@ -38,7 +39,7 @@ async function load() {
   return io.readJSON({ json, resources });
 }
 
-async function build(size, file) {
+async function prepare() {
   const doc = await load();
   const root = doc.getRoot();
   const scene = root.getDefaultScene() || root.listScenes()[0];
@@ -127,10 +128,8 @@ async function build(size, file) {
   // three.js's loader strips '.' (and other path characters) from node names: use '_' instead
   for (const n of root.listNodes()) n.setName(n.getName().replace(/[.\[\]:/]/g, '_'));
   root.getAsset().generator = 'tools/process-human-hand-2.mjs';
-  await doc.transform(prune(), dedup(), textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [size, size], quality: 82 }));
-  await io.write(OUT + file, doc);
-  console.log(`${file}: ${(statSync(OUT + file).size / 1024).toFixed(0)} KB`);
+  await doc.transform(prune(), dedup());
+  return doc;
 }
 
-await build(2048, 'human_hand_2.glb');
-await build(1024, 'human_hand_2_1k.glb');
+await writeVariants(io, prepare, OUT, 'human_hand_2');

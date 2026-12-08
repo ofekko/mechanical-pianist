@@ -20,16 +20,18 @@ export type HandKind = 'robot' | 'human' | 'human2';
 export const HAND_KINDS: readonly HandKind[] = ['robot', 'human', 'human2'];
 const isKind = (v: unknown): v is HandKind => typeof v === 'string' && (HAND_KINDS as readonly string[]).includes(v);
 export const HANDS_KEY = 'mechanical-pianist/hands';
+/** what a visitor with no (valid) saved choice gets: Human 1 since phase 3 */
+export const DEFAULT_HANDS: HandKind = 'human';
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 
-/** the stored choice ('human' is still the first human model); anything else (or unreadable storage) robot */
+/** the stored choice ('human' is the first human model); none, anything else or unreadable storage: DEFAULT_HANDS */
 export function loadHandsPref(storage: Store | null): HandKind {
   try {
     const v = storage?.getItem(HANDS_KEY);
-    return isKind(v) ? v : 'robot';
+    return isKind(v) ? v : DEFAULT_HANDS;
   } catch {
-    return 'robot';
+    return DEFAULT_HANDS;
   }
 }
 
@@ -41,7 +43,7 @@ export function saveHandsPref(kind: HandKind, storage: Store | null) {
   }
 }
 
-/** `?hands=robot|human|human2` wins and is written through; otherwise the stored choice; otherwise robot */
+/** `?hands=robot|human|human2` wins and is written through; otherwise the stored choice; otherwise DEFAULT_HANDS */
 export function resolveHandsPref(params: URLSearchParams, storage: Store | null): HandKind {
   const q = params.get('hands');
   if (isKind(q)) {
@@ -49,4 +51,21 @@ export function resolveHandsPref(params: URLSearchParams, storage: Store | null)
     return q;
   }
   return loadHandsPref(storage);
+}
+
+/** which human-hand assets to load: high (2048² WebP, full mesh) or low (1024² WebP, ~50% triangles) */
+export type HandTier = 'high' | 'low';
+
+/**
+ * low on the low quality setting, on phones and tablets (coarse pointer) and
+ * on low-end machines (navigator.deviceMemory ≤ 4 GB or ≤ 4 cores, when the
+ * browser tells); `?handtier=high|low` overrides. Chosen when a model is first
+ * loaded: a later automatic quality step-down does not reload it.
+ */
+export function handTier(o: { quality: string; coarse: boolean; deviceMemory?: number; cores?: number; param?: string | null }): HandTier {
+  if (o.param === 'high' || o.param === 'low') return o.param;
+  if (o.quality === 'low' || o.coarse) return 'low';
+  if (o.deviceMemory !== undefined && o.deviceMemory <= 4) return 'low';
+  if (o.cores !== undefined && o.cores <= 4) return 'low';
+  return 'high';
 }
