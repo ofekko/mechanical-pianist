@@ -1,18 +1,25 @@
 import { describe, expect, test } from 'vitest';
 import {
   COLORS_KEY,
+  DARK_C,
+  DARK_DELTA,
+  DARK_FLOOR,
+  DARK_L,
   DEFAULT_COLORS,
   DEFAULT_DARK,
+  DEFAULT_SLOTS,
+  MAX_SLOTS,
   SIMILAR_LIGHTNESS,
   darkOf,
   deriveDark,
   hexToRgb,
-  isDefault,
   lightnessGap,
-  loadColors,
+  loadSlots,
+  minPairwiseGap,
   normHex,
-  resetColors,
-  saveColors,
+  resetSlots,
+  saveSlots,
+  slotsDefault,
   srgbToOklch,
   tooSimilar,
 } from '../src/presentation/noteColors';
@@ -26,69 +33,93 @@ const store = (initial?: string) => {
     removeItem: (k: string) => void data.delete(k),
   };
 };
-const channels = (hex: string) => hexToRgb(hex).map((c) => Math.round(c * 255));
+const L = (hex: string) => srgbToOklch(hexToRgb(hex))[0];
 
-describe('note colours: the defaults', () => {
-  test('are the Designer\'s exact values (rims and black-key variants)', () => {
+describe('note colours: the defaults (fn3)', () => {
+  test('B2: the Designer\'s exact values (rims, black-key variants, palette)', () => {
     expect(DEFAULT_COLORS).toEqual({ L: '#e0367a', R: '#6fa8ff' });
-    expect(DEFAULT_DARK).toEqual({ L: '#a82560', R: '#3e6fd8' });
-    expect(darkOf('L', '#e0367a')).toBe('#a82560');
-    expect(darkOf('R', '#6fa8ff')).toBe('#3e6fd8');
+    expect(DEFAULT_DARK).toEqual({ R: '#25549b', L: '#7c003c' }); // v2 { L: #a82560, R: #3e6fd8 }
+    expect(darkOf('#e0367a')).toBe('#7c003c');
+    expect(darkOf('#6fa8ff')).toBe('#25549b');
+    expect([...DEFAULT_SLOTS]).toEqual(['#6fa8ff', '#e0367a', '#f2b544', '#3ddc97', '#b48cff', '#ff7a45']);
+    expect(MAX_SLOTS).toBe(6);
     expect(COLORS_KEY).toBe('mechanical-pianist/falling-notes-colors');
   });
 
-  test('the OKLCH rule (L x 0.78, C x 0.95, same hue) on the defaults: actual values recorded (they are NOT within a few units of the Designer hexes, so the defaults are pinned)', () => {
-    // reported in the PR rather than fudged: derived vs Designer
-    expect(deriveDark('#6fa8ff')).toBe('#4376c5'); // Designer #3e6fd8 (|d| 5, 7, 19)
-    expect(deriveDark('#e0367a')).toBe('#aa0054'); // Designer #a82560 (|d| 2, 37, 12)
-    const far = (a: string, b: string) => Math.max(...channels(a).map((c, i) => Math.abs(c - channels(b)[i])));
-    expect(far(deriveDark('#6fa8ff'), '#3e6fd8')).toBe(19);
-    expect(far(deriveDark('#e0367a'), '#a82560')).toBe(37);
+  test('the rule (L max(0.16, min(0.62 L, L - 0.18)), C x 0.90) gives the pinned defaults exactly, and the spec table', () => {
+    expect([DARK_L, DARK_C, DARK_DELTA, DARK_FLOOR]).toEqual([0.62, 0.9, 0.18, 0.16]);
+    expect(deriveDark('#6fa8ff')).toBe(DEFAULT_DARK.R);
+    expect(deriveDark('#e0367a')).toBe(DEFAULT_DARK.L);
+    expect(DEFAULT_SLOTS.slice(2).map(deriveDark)).toEqual(['#835c00', '#00744a', '#613c9b', '#913200']);
+    // spec edge cases
+    expect(['#00ffaa', '#ffffff', '#0000ff', '#202020'].map(deriveDark)).toEqual(['#008657', '#868686', '#001373', '#0d0d0d']);
   });
 
-  test('the derived variant keeps the hue, is darker and a little less chromatic', () => {
+  test('B3: 200 random picks with OKLCH L >= 0.34 keep a lightness gap >= 0.18 after 8-bit rounding', () => {
+    let s = 12345;
+    const rnd = () => (s = (Math.imul(s, 1103515245) + 12345) >>> 0) / 4294967296;
+    let n = 0;
+    while (n < 200) {
+      const hex = '#' + [0, 0, 0].map(() => Math.floor(rnd() * 256).toString(16).padStart(2, '0')).join('');
+      if (L(hex) < 0.34) continue;
+      n++;
+      expect(L(hex) - L(deriveDark(hex))).toBeGreaterThanOrEqual(0.18 - 0.002);
+    }
+  });
+
+  test('the derived variant keeps the hue, is darker and a little less chromatic; near-black hits the floor', () => {
     for (const hex of ['#22aa44', '#ffcc00', '#8844ff', '#e0367a', '#ffffff']) {
-      const [L, C, h] = srgbToOklch(hexToRgb(hex));
-      const [L2, C2, h2] = srgbToOklch(hexToRgb(deriveDark(hex)));
-      expect(L2).toBeCloseTo(L * 0.78, 2);
-      expect(C2).toBeLessThanOrEqual(C * 0.95 + 0.01);
+      const [l, C, h] = srgbToOklch(hexToRgb(hex));
+      const [l2, C2, h2] = srgbToOklch(hexToRgb(deriveDark(hex)));
+      expect(l2).toBeCloseTo(Math.max(0.16, Math.min(0.62 * l, l - 0.18)), 2);
+      expect(C2).toBeLessThanOrEqual(C * 0.9 + 0.01);
       if (C > 0.05) expect(Math.abs(Math.atan2(Math.sin(h2 - h), Math.cos(h2 - h)))).toBeLessThan(0.05);
     }
-    // a non-default colour is derived, not pinned
-    expect(darkOf('R', '#22aa44')).toBe(deriveDark('#22aa44'));
+    expect(L(deriveDark('#101010'))).toBeCloseTo(0.16, 2);
+    expect(darkOf('#22aa44')).toBe(deriveDark('#22aa44'));
   });
 });
 
-describe('note colours: persistence', () => {
-  test('missing, corrupt, wrong-shaped or partly bad JSON falls back to the defaults safely', () => {
-    expect(loadColors(null)).toEqual(DEFAULT_COLORS);
-    expect(loadColors(store())).toEqual(DEFAULT_COLORS);
-    expect(loadColors(store('{not json'))).toEqual(DEFAULT_COLORS);
-    expect(loadColors(store('null'))).toEqual(DEFAULT_COLORS);
-    expect(loadColors(store('"#ffffff"'))).toEqual(DEFAULT_COLORS);
-    expect(loadColors(store('{"L":"red","R":"#12345"}'))).toEqual(DEFAULT_COLORS);
-    expect(loadColors(store('{"L":"#ABCDEF"}'))).toEqual({ L: '#abcdef', R: DEFAULT_COLORS.R });
-    expect(loadColors({ getItem: () => { throw new Error('denied'); } })).toEqual(DEFAULT_COLORS);
+describe('note colours: persistence (v2 slots)', () => {
+  test('missing, corrupt, wrong-shaped or partly bad JSON falls back to the palette safely, per slot', () => {
+    for (const raw of [undefined, '{not json', 'null', '"#ffffff"', '{"L":"red","R":"#12345"}', '{"v":2,"slots":"x"}']) expect(loadSlots(store(raw))).toEqual([...DEFAULT_SLOTS]);
+    expect(loadSlots(null)).toEqual([...DEFAULT_SLOTS]);
+    expect(loadSlots({ getItem: () => { throw new Error('denied'); } })).toEqual([...DEFAULT_SLOTS]);
+    expect(loadSlots(store('{"v":2,"slots":["#ABCDEF","bad",null,"#000000"]}'))).toEqual(['#abcdef', DEFAULT_SLOTS[1], DEFAULT_SLOTS[2], '#000000', DEFAULT_SLOTS[4], DEFAULT_SLOTS[5]]);
   });
 
-  test('save then load round-trips (normalised); a failing storage does not throw', () => {
+  test('D5: the v1 { L, R } save migrates to slots [R, L] unchanged', () => {
+    expect(loadSlots(store('{"L":"#e0367a","R":"#6fa8ff"}'))).toEqual([...DEFAULT_SLOTS]);
+    expect(loadSlots(store('{"L":"#22aa44","R":"#7c3aed"}')).slice(0, 2)).toEqual(['#7c3aed', '#22aa44']);
+    expect(loadSlots(store('{"L":"#ABCDEF"}'))).toEqual([DEFAULT_SLOTS[0], '#abcdef', ...DEFAULT_SLOTS.slice(2)]);
+  });
+
+  test('save then load round-trips (normalised, versioned); a failing storage does not throw', () => {
     const s = store();
-    expect(saveColors({ L: '#22AA44', R: '#FFCC00' }, s)).toEqual({ L: '#22aa44', R: '#ffcc00' });
-    expect(JSON.parse(s.data.get(COLORS_KEY)!)).toEqual({ L: '#22aa44', R: '#ffcc00' });
-    expect(loadColors(s)).toEqual({ L: '#22aa44', R: '#ffcc00' });
+    const v = saveSlots(['#22AA44', '#FFCC00'], s);
+    expect(v).toEqual(['#22aa44', '#ffcc00', ...DEFAULT_SLOTS.slice(2)]);
+    expect(JSON.parse(s.data.get(COLORS_KEY)!)).toEqual({ v: 2, slots: v });
+    expect(loadSlots(s)).toEqual(v);
+    // a v1 save is rewritten as v2 on the next change
+    const old = store('{"L":"#22aa44","R":"#7c3aed"}');
+    const s2 = loadSlots(old);
+    s2[3] = '#123456';
+    saveSlots(s2, old);
+    expect(JSON.parse(old.data.get(COLORS_KEY)!).v).toBe(2);
     const bad = { getItem: () => null, setItem: () => { throw new Error('quota'); }, removeItem: () => { throw new Error('quota'); } };
-    expect(() => saveColors({ L: '#22aa44', R: '#ffcc00' }, bad)).not.toThrow();
-    expect(() => saveColors(DEFAULT_COLORS, null)).not.toThrow();
+    expect(() => saveSlots(['#22aa44'], bad)).not.toThrow();
+    expect(() => saveSlots(DEFAULT_SLOTS, null)).not.toThrow();
   });
 
-  test('reset restores both defaults and forgets the choice', () => {
+  test('defaults are stored as no entry; Reset restores every slot (hidden ones too) and forgets the choice', () => {
     const s = store();
-    saveColors({ L: '#22aa44', R: '#ffcc00' }, s);
-    expect(isDefault(loadColors(s))).toBe(false);
-    expect(resetColors(s)).toEqual(DEFAULT_COLORS);
+    saveSlots(DEFAULT_SLOTS, s);
     expect(s.data.has(COLORS_KEY)).toBe(false);
-    expect(loadColors(s)).toEqual(DEFAULT_COLORS);
-    expect(isDefault(loadColors(s))).toBe(true);
+    saveSlots([...DEFAULT_SLOTS.slice(0, 5), '#000000'], s);
+    expect(slotsDefault(loadSlots(s))).toBe(false);
+    expect(resetSlots(s)).toEqual([...DEFAULT_SLOTS]);
+    expect(s.data.has(COLORS_KEY)).toBe(false);
+    expect(slotsDefault(loadSlots(s))).toBe(true);
   });
 
   test('normHex accepts #rrggbb only', () => {
@@ -97,15 +128,19 @@ describe('note colours: persistence', () => {
   });
 });
 
-describe('note colours: similar lightness hint', () => {
-  test('colours under 0.12 OKLCH lightness apart are flagged (and kept as picked); the Designer defaults themselves are 0.118 apart and are not flagged', () => {
-    expect(SIMILAR_LIGHTNESS).toBe(0.12);
+describe('note colours: similar lightness hint (fn3 §6.1)', () => {
+  test('threshold 0.10 over every pair of slots in use, no default exception; the default pair (0.118) is not flagged', () => {
+    expect(SIMILAR_LIGHTNESS).toBe(0.1);
     expect(lightnessGap(DEFAULT_COLORS)).toBeCloseTo(0.1185, 3);
-    expect(tooSimilar(DEFAULT_COLORS)).toBe(false);
-    expect(tooSimilar({ L: '#e0367a', R: '#e0367b' })).toBe(true);
-    expect(tooSimilar({ L: '#22aa44', R: '#33bb55' })).toBe(true);
-    expect(tooSimilar({ L: '#000000', R: '#ffffff' })).toBe(false);
-    const s = store();
-    expect(saveColors({ L: '#e0367a', R: '#e0367b' }, s)).toEqual({ L: '#e0367a', R: '#e0367b' });
+    expect(tooSimilar(DEFAULT_SLOTS.slice(0, 2))).toBe(false);
+    expect(tooSimilar(['#e0367a', '#e0367b'])).toBe(true);
+    expect(tooSimilar(['#22aa44', '#33bb55'])).toBe(true);
+    expect(tooSimilar(['#000000', '#ffffff'])).toBe(false);
+    // a pair 0.11 apart was flagged in v2 (0.12) and is not now
+    expect(tooSimilar(['#808080', '#999999'])).toBe(minPairwiseGap(['#808080', '#999999']) < 0.1);
+    // more than 2 slots: any close pair flags
+    expect(tooSimilar(['#000000', '#ffffff', '#fefefe'])).toBe(true);
+    expect(minPairwiseGap(['#000000'])).toBe(Infinity);
+    expect(saveSlots(['#e0367a', '#e0367b'], store()).slice(0, 2)).toEqual(['#e0367a', '#e0367b']);
   });
 });

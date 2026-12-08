@@ -53,6 +53,53 @@ export function resolveHandsPref(params: URLSearchParams, storage: Store | null)
   return loadHandsPref(storage);
 }
 
+/**
+ * HH4-BUG-001: a model that failed to load and fell back is held off for the
+ * rest of the session (sessionStorage), so a reload does not retry it every
+ * time; the saved choice is kept, so the next session tries it again, and
+ * choosing it from the Hands button retries it at once.
+ */
+export const HANDS_HOLD_KEY = 'mechanical-pianist/hands-failed';
+
+type SessionStore = Pick<Storage, 'getItem' | 'setItem'>;
+
+/** the models held off this session (unreadable or malformed: none) */
+export function loadHandsHold(session: Pick<Storage, 'getItem'> | null): HandKind[] {
+  try {
+    const raw = JSON.parse(session?.getItem(HANDS_HOLD_KEY) ?? '[]');
+    return Array.isArray(raw) ? raw.filter((k): k is HandKind => isKind(k) && k !== 'robot') : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeHold(kinds: HandKind[], session: SessionStore | null) {
+  try {
+    session?.setItem(HANDS_HOLD_KEY, JSON.stringify(kinds));
+  } catch {
+    /* storage unavailable: the hold lasts for this page only */
+  }
+}
+
+/** hold a model off for the session (the robot is never held: it is the last fallback) */
+export function holdHands(kind: HandKind, session: SessionStore | null) {
+  const held = loadHandsHold(session);
+  if (kind !== 'robot' && !held.includes(kind)) writeHold([...held, kind], session);
+}
+
+/** let a model be tried again (the viewer chose it) */
+export function releaseHands(kind: HandKind, session: SessionStore | null) {
+  const held = loadHandsHold(session);
+  if (held.includes(kind)) writeHold(held.filter((k) => k !== kind), session);
+}
+
+/** what to load for `kind` given the held models: Human 2 -> Human 1 -> robot, skipping held ones */
+export function heldFallback(kind: HandKind, held: readonly HandKind[]): HandKind {
+  if (kind === 'human2' && held.includes('human2')) kind = 'human';
+  if (kind === 'human' && held.includes('human')) kind = 'robot';
+  return kind;
+}
+
 /** which human-hand assets to load: high (2048² WebP, full mesh) or low (1024² WebP, ~50% triangles) */
 export type HandTier = 'high' | 'low';
 

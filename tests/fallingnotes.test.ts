@@ -14,9 +14,9 @@ import {
   RIM_GAIN,
   WIDTH_BLACK,
   WIDTH_WHITE,
-  handOf,
-  handRule,
-  handsOf,
+  slotOf,
+  slotRule,
+  slotsOf,
   FALL_DISTANCE,
   FALL_SPEED,
   FALL_TIME,
@@ -62,7 +62,7 @@ describe('falling notes: a bar at time t', () => {
       expect(b.y).toBe(s[1]);
       expect(b.landingY).toBe(s[1]);
       expect(b.z).toBe(s[2]);
-      // white keys: the narrow tail between the black keys; 80 % / 85 % of the key's width there
+      // white keys: the narrow tail between the black keys; 80 % / 62 % (fn3) of the key's width there
       const left = k.black ? k.frontLeft : k.tailLeft;
       const right = k.black ? k.frontRight : k.tailRight;
       expect(b.x).toBeCloseTo((left + right) / 2, 12);
@@ -72,7 +72,7 @@ describe('falling notes: a bar at time t', () => {
       expect(Math.abs(b.z - k.backZ)).toBeLessThan(0.01);
     }
     expect(WIDTH_WHITE).toBe(0.8);
-    expect(WIDTH_BLACK).toBe(0.85);
+    expect(WIDTH_BLACK).toBe(0.62); // fn3: thinner black-key notes (was 0.85)
     // black keys land higher than white ones
     expect(barAt(note(), Fs4, 10, 1).y).toBeGreaterThan(barAt(note(), C4, 10, 1).y);
   });
@@ -140,10 +140,10 @@ describe('falling notes: a bar at time t', () => {
     expect(onset.y).toBe(onset.landingY);
   });
 
-  test('velocity scales intensity: about 0.45 + 0.55 * velocity, within 0..1', () => {
-    expect(barAt(note({ velocity: 0 }), C4, 10, 1).intensity).toBeCloseTo(0.45, 12);
+  test('velocity scales intensity (fn3): 0.55 + 0.45 * v with v = clamp(velocity)^0.6, within 0.55..1', () => {
+    expect(barAt(note({ velocity: 0 }), C4, 10, 1).intensity).toBeCloseTo(0.55, 12);
     expect(barAt(note({ velocity: 1 }), C4, 10, 1).intensity).toBeCloseTo(1, 12);
-    expect(barAt(note({ velocity: 0.5 }), C4, 10, 1).intensity).toBeCloseTo(0.725, 12);
+    expect(barAt(note({ velocity: 0.5 }), C4, 10, 1).intensity).toBeCloseTo(0.55 + 0.45 * 0.5 ** 0.6, 12);
     expect(barAt(note({ velocity: 7 }), C4, 10, 1).intensity).toBe(1);
   });
 
@@ -278,9 +278,9 @@ describe('falling notes: scene object', () => {
     expect(f.group.visible).toBe(false);
   });
 
-  test('the bars are plain scene objects: no shadows, not culled away, one draw call each for bars, halos and flares', () => {
+  test('the bars are plain scene objects: no shadows, not culled away, one draw call each for bars, halos, flares and embers', () => {
     const f = new FallingNotes();
-    expect(f.group.children.length).toBe(3);
+    expect(f.group.children.length).toBe(4);
     for (const m of f.group.children) {
       expect(m.castShadow).toBe(false);
       expect(m.receiveShadow).toBe(false);
@@ -288,15 +288,18 @@ describe('falling notes: scene object', () => {
     }
   });
 
-  test('bars are solid closed shapes; halo and flare are additive and do not write depth', () => {
+  test('bars are solid closed shapes; halo, flare and embers add light (rgb src + dst), lower the alpha (the self-lit mask) and do not write depth', () => {
     const f = new FallingNotes();
-    type M = { material: { transparent: boolean; depthWrite: boolean; blending: number } };
-    const [bar, halo, flare] = f.group.children as unknown as M[];
+    type M = { material: { transparent: boolean; depthWrite: boolean; depthTest: boolean; blending: number; blendSrc: number; blendDst: number; blendSrcAlpha: number; blendDstAlpha: number } };
+    const [bar, halo, flare, embers] = f.group.children as unknown as M[];
     expect(bar.material.transparent).toBe(false);
-    for (const g of [halo, flare]) {
+    for (const g of [halo, flare, embers]) {
       expect(g.material.transparent).toBe(true);
       expect(g.material.depthWrite).toBe(false);
-      expect(g.material.blending).toBe(2); // THREE.AdditiveBlending
+      expect(g.material.depthTest).toBe(true);
+      expect(g.material.blending).toBe(5); // THREE.CustomBlending
+      expect([g.material.blendSrc, g.material.blendDst]).toEqual([201, 201]); // One, One: the same rgb as AdditiveBlending with alpha 1
+      expect([g.material.blendSrcAlpha, g.material.blendDstAlpha]).toEqual([200, 205]); // Zero, OneMinusSrcAlpha
     }
   });
 
@@ -309,16 +312,24 @@ describe('falling notes: scene object', () => {
     expect(f.drawn.flashes).toBe(0);
   });
 
-  test('colours: rim per hand, black keys the darker variant; defaults are the Designer\'s exact values', () => {
+  test('colours: rim per slot (0 R, 1 L, ...), black keys the darker variant; defaults are the Designer\'s fn3 values', () => {
     const f = new FallingNotes();
     const hex = (c: { getHexString(): string }) => '#' + c.getHexString();
-    expect(hex(f.rimOf('L', false))).toBe('#e0367a');
-    expect(hex(f.rimOf('L', true))).toBe('#a82560');
-    expect(hex(f.rimOf('R', false))).toBe('#6fa8ff');
-    expect(hex(f.rimOf('R', true))).toBe('#3e6fd8');
-    f.setColors({ L: '#22aa44', R: '#6fa8ff' });
-    expect(hex(f.rimOf('L', false))).toBe('#22aa44');
-    expect(hex(f.rimOf('R', true))).toBe('#3e6fd8');
+    expect(hex(f.rimOf(1, false))).toBe('#e0367a');
+    expect(hex(f.rimOf(1, true))).toBe('#7c003c'); // fn3 (v2 #a82560)
+    expect(hex(f.rimOf(0, false))).toBe('#6fa8ff');
+    expect(hex(f.rimOf(0, true))).toBe('#25549b'); // fn3 (v2 #3e6fd8)
+    expect([2, 3, 4, 5].map((s) => [hex(f.rimOf(s, false)), hex(f.rimOf(s, true))])).toEqual([
+      ['#f2b544', '#835c00'],
+      ['#3ddc97', '#00744a'],
+      ['#b48cff', '#613c9b'],
+      ['#ff7a45', '#913200'],
+    ]);
+    f.setSlots(['#6fa8ff', '#22aa44']);
+    expect(hex(f.rimOf(1, false))).toBe('#22aa44');
+    expect(hex(f.rimOf(0, true))).toBe('#25549b');
+    // slots not given keep the palette
+    expect(hex(f.rimOf(2, false))).toBe('#f2b544');
   });
 });
 
@@ -330,63 +341,93 @@ describe('falling notes: HDR colour versus the bloom threshold', () => {
 
   test('the core and rim of every default colour, and the flare, are over the bloom threshold; the halo is a soft shell under it', () => {
     expect([CORE_GAIN, RIM_GAIN, CORE_MIX, HALO_INTENSITY, FLARE_GAIN, IMPACT_TIME]).toEqual([3, 1.8, 0.75, 0.35, 4, 0.15]);
-    for (const hex of ['#e0367a', '#a82560', '#6fa8ff', '#3e6fd8']) {
+    const palette = ['#e0367a', '#7c003c', '#6fa8ff', '#25549b', '#f2b544', '#835c00', '#3ddc97', '#00744a', '#b48cff', '#613c9b', '#ff7a45', '#913200'];
+    for (const hex of palette) {
       expect(maxCh(core(hex))).toBeGreaterThan(BLOOM_THRESHOLD);
       expect(maxCh(lin(hex).multiplyScalar(FLARE_GAIN * glow).lerp(new Color(FLARE_GAIN, FLARE_GAIN, FLARE_GAIN), CORE_MIX))).toBeGreaterThan(BLOOM_THRESHOLD);
       expect(maxCh(lin(hex).multiplyScalar(HALO_INTENSITY * glow))).toBeLessThan(BLOOM_THRESHOLD);
     }
     // the rim is always dimmer than the core, so each bar reads as a hot centre with a coloured edge
-    for (const hex of ['#e0367a', '#a82560', '#6fa8ff', '#3e6fd8']) {
+    for (const hex of palette) {
       expect(maxCh(lin(hex).multiplyScalar(RIM_GAIN))).toBeLessThan(maxCh(core(hex)));
     }
   });
 });
 
-describe('falling notes: which hand (colour only)', () => {
-  type SN = Parameters<typeof handOf>[0];
+describe('falling notes: which colour slot (fn3 §5.1)', () => {
+  type SN = { id: number; midi: number; track: number; start: number; end: number; velocity: number };
   let id = 0;
-  const n = (midi: number, track = 0) => ({ id: `n${id++}`, midi, track, start: 0, end: 1, velocity: 0.8 }) as SN;
-  const sc = (notes: SN[], selectedTracks: number[]) => ({ notes, selectedTracks }) as unknown as Parameters<typeof handRule>[0] & object;
+  const n = (midi: number, track = 0): SN => ({ id: id++, midi, track, start: 0, end: 1, velocity: 0.8 });
+  type TI = { index: number; name: string; instrument?: string; isPiano?: boolean };
+  const sc = (notes: SN[], selectedTracks: number[], tracks: TI[] = []) => ({ notes, selectedTracks, tracks }) as unknown as Parameters<typeof slotRule>[0] & object;
+  const tr = (index: number, name: string, instrument = 'acoustic grand piano', isPiano = true): TI => ({ index, name, instrument, isPiano });
 
-  test('one track (or none selected with notes): split at C4, 59 L / 60 R', () => {
+  test('D1: one track (or none selected with notes): split mode, 59 -> slot 1 (L), 60 -> slot 0 (R)', () => {
     const one = sc([n(40), n(70)], [0]);
-    expect(handRule(one)).toBeNull();
-    expect(handOf(n(59), one)).toBe('L');
-    expect(handOf(n(60), one)).toBe('R');
-    expect(handOf(n(59), null)).toBe('L');
-    expect(handOf(n(60), undefined)).toBe('R');
+    const r = slotRule(one);
+    expect(r.mode).toBe('split');
+    expect(r.count).toBe(2);
+    expect(slotOf(n(59), r)).toBe(1);
+    expect(slotOf(n(60), r)).toBe(0);
+    expect(slotOf(n(59), slotRule(null))).toBe(1);
+    expect(slotOf(n(60), slotRule(undefined))).toBe(0);
     // a second track with no notes does not count
-    expect(handRule(sc([n(40), n(70)], [0, 1]))).toBeNull();
+    expect(slotRule(sc([n(40), n(70)], [0, 1])).mode).toBe('split');
   });
 
-  test('two tracks: the higher mean pitch is R, whatever the note itself', () => {
-    const two = sc([n(70, 0), n(72, 0), n(40, 1), n(45, 1)], [0, 1]);
-    expect(handOf(n(30, 0), two)).toBe('R');
-    expect(handOf(n(90, 1), two)).toBe('L');
-    // swapped track order: still by pitch
-    const swapped = sc([n(40, 0), n(70, 1)], [0, 1]);
-    expect(handOf(n(40, 0), swapped)).toBe('L');
-    expect(handOf(n(70, 1), swapped)).toBe('R');
+  test('D2: two tracks, any names or order: track mode, the higher mean pitch is slot 0 whatever the note itself', () => {
+    const two = slotRule(sc([n(70, 0), n(72, 0), n(40, 1), n(45, 1)], [0, 1]));
+    expect(two.mode).toBe('track');
+    expect(slotOf(n(30, 0), two)).toBe(0);
+    expect(slotOf(n(90, 1), two)).toBe(1);
+    const swapped = slotRule(sc([n(40, 0), n(70, 1)], [0, 1], [tr(0, 'Piano'), tr(1, 'Piano')]));
+    expect(slotOf(n(40, 0), swapped)).toBe(1);
+    expect(slotOf(n(70, 1), swapped)).toBe(0);
     // an unselected track is ignored (its notes fall back to the pitch split)
-    const three = sc([n(70, 0), n(40, 1), n(100, 2)], [0, 1]);
-    expect(handOf(n(100, 2), three)).toBe('R');
-    expect(handOf(n(50, 2), three)).toBe('L');
+    const three = slotRule(sc([n(70, 0), n(40, 1), n(100, 2)], [0, 1]));
+    expect(slotOf(n(100, 2), three)).toBe(0);
+    expect(slotOf(n(50, 2), three)).toBe(1);
   });
 
-  test('more than two tracks: ranked by mean pitch, the upper half R', () => {
-    const four = sc([n(80, 0), n(70, 1), n(50, 2), n(40, 3)], [0, 1, 2, 3]);
-    expect([0, 1, 2, 3].map((t) => handOf(n(60, t), four))).toEqual(['R', 'R', 'L', 'L']);
-    const three = sc([n(80, 0), n(60, 1), n(40, 2)], [0, 1, 2]);
-    expect([0, 1, 2].map((t) => handOf(n(60, t), three))).toEqual(['R', 'R', 'L']);
+  test('D3: Right / Left / Bass -> 3 slots; 3 unnamed tracks -> split mode', () => {
+    const named = slotRule(sc([n(72, 0), n(48, 1), n(36, 2)], [0, 1, 2], [tr(0, 'Right'), tr(1, 'Left'), tr(2, 'Bass')]));
+    expect(named.mode).toBe('track');
+    expect(named.count).toBe(3);
+    expect([0, 1, 2].map((t) => named.trackSlot.get(t))).toEqual([0, 1, 2]);
+    expect(slotRule(sc([n(72, 0), n(48, 1), n(36, 2)], [0, 1, 2], [tr(0, 'A'), tr(1, 'B'), tr(2, 'C')])).mode).toBe('split');
   });
 
-  test('the demo pieces: handsOf gives one hand per note, both hands used', () => {
+  test('a right-named track always takes a lower slot than a left-named one, even when it sounds lower; unnamed tracks keep their pitch places', () => {
+    const r = slotRule(sc([n(40, 0), n(80, 1), n(60, 2)], [0, 1, 2], [tr(0, 'RH'), tr(1, 'Left hand'), tr(2, 'Harp')]));
+    expect(r.mode).toBe('track');
+    // pitch order: 1 (80), 2 (60), 0 (40); named places 0 and 2 go R first
+    expect([0, 1, 2].map((t) => r.trackSlot.get(t))).toEqual([0, 2, 1]);
+    expect(r.labels.map((l) => l.name)).toEqual(['RH', 'Harp', 'Left hand']);
+  });
+
+  test('names match the track name only; "bass" on a non-piano bass instrument is not a left hand', () => {
+    expect(slotRule(sc([n(72, 0), n(40, 1), n(60, 2)], [0, 1, 2], [tr(0, 'Treble'), tr(1, 'Bass', 'electric bass (finger)', false), tr(2, 'x')])).mode).toBe('split');
+    expect(slotRule(sc([n(72, 0), n(40, 1), n(60, 2)], [0, 1, 2], [tr(0, 'Treble'), tr(1, 'Bass'), tr(2, 'x')])).mode).toBe('track');
+    expect(slotRule(sc([n(72, 0), n(40, 1), n(60, 2)], [0, 1, 2], [tr(0, 'r.h.'), tr(1, 'l.h.'), tr(2, 'x')])).mode).toBe('track');
+    // the instrument never names a hand
+    expect(slotRule(sc([n(72, 0), n(40, 1), n(60, 2)], [0, 1, 2], [tr(0, 'A', 'right'), tr(1, 'B', 'left'), tr(2, 'C')])).mode).toBe('split');
+  });
+
+  test('D4: 8 named tracks -> 6 slots; tracks ranked 7 and 8 share slot 6', () => {
+    const notes = [0, 1, 2, 3, 4, 5, 6, 7].map((t) => n(90 - t * 6, t));
+    const r = slotRule(sc(notes, [0, 1, 2, 3, 4, 5, 6, 7], [tr(0, 'Right'), ...[1, 2, 3, 4, 5, 6].map((i) => tr(i, `Part ${i}`)), tr(7, 'Left')]));
+    expect(r.mode).toBe('track');
+    expect(r.count).toBe(6);
+    expect([0, 1, 2, 3, 4, 5, 6, 7].map((t) => r.trackSlot.get(t))).toEqual([0, 1, 2, 3, 4, 5, 5, 5]);
+  });
+
+  test('the demo pieces: slotsOf gives one slot per note, both hands used', () => {
     const score = scoreOf(line('C4 E4 G4 C5', { step: 0.5 }), line('C3+G3', { start: 0.1, step: 2, dur: 1.8, track: 1 }));
-    const hands = handsOf(score.notes, score);
-    expect(hands.length).toBe(score.notes.length);
-    score.notes.forEach((x, i) => expect(hands[i]).toBe(x.track === 0 ? 1 : 0));
+    const slots = slotsOf(score.notes, score);
+    expect(slots.length).toBe(score.notes.length);
+    score.notes.forEach((x, i) => expect(slots[i]).toBe(x.track === 0 ? 0 : 1));
     const single = scoreOf(line('B3 C4', { step: 0.5 }));
-    expect(Array.from(handsOf(single.notes, single))).toEqual([0, 1]);
+    expect(Array.from(slotsOf(single.notes, single))).toEqual([1, 0]);
   });
 });
 

@@ -161,7 +161,12 @@ export class AppUI {
       e.stopPropagation();
       this.toggleNotes();
     };
-    this.noteColors = new NoteColorControl(this.app, 'bar');
+    this.noteColors = new NoteColorControl(this.app, 'bar', {
+      openNotes: () => {
+        this.tab = 'notes';
+        this.toggleDrawer(true);
+      },
+    });
     // robot or human hands, cycling Robot → Human → Human 2 (visual only; ?hands=robot|human|human2; remembered)
     this.handsBtn = el('button', 'pill hands-btn');
     this.handsBtn.onclick = (e) => {
@@ -218,7 +223,10 @@ export class AppUI {
 
     // drawer
     this.drawer = el('div', 'drawer');
+    // the tab strip scrolls on its own; the close button is pinned beside it (FN2-BUG-002)
     const tabs = el('div', 'tabs');
+    const tabList = el('div', 'tab-list');
+    tabs.appendChild(tabList);
     for (const [id, label] of [
       ['fingering', 'Fingering'],
       ['light', 'Light'],
@@ -234,7 +242,7 @@ export class AppUI {
         this.tab = id;
         this.renderDrawer();
       };
-      tabs.appendChild(b);
+      tabList.appendChild(b);
     }
     const close = el('button', 'close', '×');
     close.title = 'Close';
@@ -352,7 +360,10 @@ export class AppUI {
     // reserve Reset's place (visibility, not display) so Free stays put; a second tap on the same spot exits
     this.notesBtn.classList.toggle('on', a.notesOn);
     this.notesBtn.setAttribute('aria-pressed', String(a.notesOn));
-    this.noteColors.root.hidden = !a.notesOn;
+    // the swatches keep their place while Notes is off (FN2-BUG-003: the controls do not shift)
+    this.noteColors.root.classList.toggle('is-reserved', !a.notesOn);
+    this.noteColors.root.setAttribute('aria-hidden', String(!a.notesOn));
+    this.noteColors.root.inert = !a.notesOn;
     const hk = HAND_LABEL[a.hands];
     if (this.handsBtn.dataset.kind !== hk) {
       const nk = HAND_LABEL[HAND_KINDS[(HAND_KINDS.indexOf(a.hands) + 1) % HAND_KINDS.length]];
@@ -890,9 +901,6 @@ export class AppUI {
     body.appendChild(el('div', 'sec', 'Colours'));
     this.drawerColors = new NoteColorControl(a, 'drawer');
     body.appendChild(this.drawerColors.root);
-    body.appendChild(
-      el('p', 'note', 'Each note is coloured by the hand that plays it (with two or more tracks, the higher-sounding tracks are the right hand; otherwise C4 and up). Black keys get a darker shade of the same colour.'),
-    );
   }
 
   private renderSound(body: HTMLElement) {
