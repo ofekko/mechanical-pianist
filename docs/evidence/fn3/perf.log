@@ -1,0 +1,48 @@
+{
+ "piece": "Maple Leaf Rag",
+ "window": "20..40 s",
+ "notes": 2562,
+ "cpu": {
+  "fn3LowTier": {
+   "mean": 0.0063,
+   "p50": 0,
+   "p95": 0.1,
+   "maxEmbers": 64,
+   "maxBars": 41
+  },
+  "effectsOff": {
+   "mean": 0.0045,
+   "p50": 0,
+   "p95": 0,
+   "maxEmbers": 0,
+   "maxBars": 41
+  },
+  "deltaMean": 0.0018,
+  "deltaP95": 0.1
+ },
+ "notesDraw": {
+  "fn3LowTier": {
+   "mean": 0.1217,
+   "p50": 0.1,
+   "p95": 0.2
+  },
+  "effectsOff": {
+   "mean": 0.1333,
+   "p50": 0.1,
+   "p95": 0.3
+  }
+ },
+ "wholeFrame": {
+  "notesOnFxLow": {
+   "mean": 1216.4617,
+   "p50": 1224.9,
+   "p95": 1322.6
+  },
+  "notesOff": {
+   "mean": 1168.3383,
+   "p50": 1178.7,
+   "p95": 1284.9
+  },
+  "deltaP95": 37.7
+ }
+}

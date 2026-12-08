@@ -12,9 +12,9 @@ import { PerformanceTimeline, type FrameState } from '../performance/Performance
 import { CinematicCamera, DEFAULT_FRAMING, sameView, type CameraMode, type CameraState, type CameraView, type Framing } from '../presentation/CinematicCamera';
 import { DebugOverlay } from '../presentation/DebugOverlay';
 import { FreeCamera } from '../presentation/FreeCamera';
-import { FallingNotes, resolveNotesPref, saveNotesPref } from '../presentation/FallingNotes';
-import { DEFAULT_HANDS, handTier, resolveHandsPref, saveHandsPref, type HandKind } from '../presentation/HandView';
-import { loadColors, resetColors, saveColors, type HandColors } from '../presentation/noteColors';
+import { FallingNotes, notesTier, resolveNotesPref, saveNotesPref, type SlotRule } from '../presentation/FallingNotes';
+import { DEFAULT_HANDS, handTier, heldFallback, holdHands, loadHandsHold, releaseHands, resolveHandsPref, saveHandsPref, type HandKind } from '../presentation/HandView';
+import { loadSlots, normHex, resetSlots, saveSlots } from '../presentation/noteColors';
 import { FreeCamInput } from '../ui/FreeCamInput';
 import { DEFAULT_LIGHTS, type LightSettings } from '../presentation/Environment';
 import { DEFAULT_LOOK, SceneRenderer, shutterTime } from '../presentation/SceneRenderer';
@@ -69,6 +69,15 @@ function storage(): Storage | null {
     return null;
   }
 }
+function session(): Storage | null {
+  try {
+    return typeof sessionStorage === 'undefined' ? null : sessionStorage;
+  } catch {
+    return null;
+  }
+}
+/** events that may fire in start(), before the UI subscribes: kept and replayed to the first listener (HH4-BUG-001) */
+const REPLAYED = new Set(['hands-failed', 'hands-failed-human2']);
 export const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5];
 
 export class App {
@@ -107,6 +116,8 @@ export class App {
   lights: LightSettings = { ...DEFAULT_LIGHTS };
   private lastWall = 0;
   private listeners = new Set<Listener>();
+  /** REPLAYED events emitted while nobody listened */
+  private pending: string[] = [];
   private raf = 0;
   private dirty = true;
   ready = false;
@@ -122,8 +133,9 @@ export class App {
       if (!this.playing) this.renderNow();
     };
     this.notesOn = resolveNotesPref(this.params, storage());
-    this.hands = resolveHandsPref(this.params, storage());
-    this.fallingNotes.setColors(loadColors(storage()));
+    // a model that failed earlier this session is not retried on reload (the saved choice is kept)
+    this.hands = heldFallback(resolveHandsPref(this.params, storage()), loadHandsHold(session()));
+    this.fallingNotes.setSlots(loadSlots(storage()));
     this.audio = new AudioEngine(import.meta.env.BASE_URL);
     this.audio.onStatus = () => this.emit('audio');
     // the viewer's own settings from last time (ignored with ?settings=default, for tools)
@@ -188,10 +200,19 @@ export class App {
 
   on(fn: Listener) {
     this.listeners.add(fn);
+    // events that fired before anyone listened (a model failing in start()): replayed once, after this call returns
+    if (this.pending.length) {
+      const late = this.pending;
+      this.pending = [];
+      queueMicrotask(() => {
+        for (const what of late) if (this.listeners.has(fn)) fn(what);
+      });
+    }
     return () => this.listeners.delete(fn);
   }
 
   emit(what = 'state') {
+    if (!this.listeners.size && REPLAYED.has(what)) this.pending.push(what);
     for (const fn of this.listeners) fn(what);
   }
 
@@ -211,6 +232,8 @@ export class App {
     // the notes' own pass-through: drawn in the scene (depth-tested, any camera), left out of the depth/motion prepass
     this.view.scene.add(this.fallingNotes.group);
     this.view.post.prepassHidden.push(this.fallingNotes.group);
+    // and self-lit: the AO never darkens them (the cause of the "shadow" under the notes, fn3)
+    this.view.post.selfLit.push(this.fallingNotes.group);
     this.view.setLights(this.lights);
     if (this.hands !== 'robot') {
       onProgress?.(0.68, 'Fitting the hands');
@@ -282,8 +305,11 @@ export class App {
     this.view.renderer.setPixelRatio(1);
     this.view.setSize(width, height);
     this.view.canvas.style.objectFit = 'contain';
+    // the UI locks what may not change mid-film (the note colours: FN2-BUG-004)
+    this.emit('export');
     return () => {
       this.exporting = false;
+      this.emit('export');
       this.exportCam = null;
       this.freeCam.stop();
       this.freeInput.releaseAll();
@@ -595,6 +621,8 @@ export class App {
     if (this.exporting || kind === this.hands) return;
     this.hands = kind;
     saveHandsPref(kind, storage());
+    // the viewer chose it: try it again even if it failed earlier this session
+    releaseHands(kind, session());
     this.emit('view');
     await this.applyHands();
   }
@@ -612,6 +640,8 @@ export class App {
       await this.view.setHandKind(this.hands, tier);
     } catch (e) {
       console.warn('human hands unavailable', e);
+      // held off for the rest of the session: a reload does not retry it
+      holdHands(this.hands, session());
       // Human 2 falls back to Human 1 (and, if that fails too, the robot)
       if (this.hands === 'human2') {
         this.hands = 'human';
@@ -623,6 +653,7 @@ export class App {
           return;
         } catch (e2) {
           console.warn('human hands unavailable', e2);
+          holdHands('human', session());
         }
       }
       this.hands = 'robot';
@@ -642,21 +673,53 @@ export class App {
     this.emit('view');
   }
 
-  /** the falling notes' colours per hand (remembered; visual only) */
-  get noteColors(): HandColors {
-    return this.fallingNotes.currentColors;
+  /** the falling notes' colour per slot (6, remembered globally; visual only) */
+  get noteSlots(): string[] {
+    return this.fallingNotes.currentSlots;
   }
 
-  setNoteColors(c: HandColors) {
-    this.fallingNotes.setColors(saveColors(c, storage()));
+  /** the current piece's colour slots: split by pitch or one per track (recomputed on piece and track-selection change) */
+  get noteRule(): SlotRule {
+    return this.fallingNotes.slotRule(this.piece?.perf.score ?? null);
+  }
+
+  /** one slot's colour; not while a video is being exported (the film keeps one palette, FN2-BUG-004) */
+  setNoteSlot(slot: number, hex: string) {
+    const v = normHex(hex);
+    if (this.exporting || !v) return;
+    const s = this.noteSlots;
+    s[slot] = v;
+    this.fallingNotes.setSlots(saveSlots(s, storage()));
     this.invalidate();
     this.emit('view');
   }
 
+  /** every slot back to the palette (hidden ones too); not during an export */
   resetNoteColors() {
-    this.fallingNotes.setColors(resetColors(storage()));
+    if (this.exporting) return;
+    this.fallingNotes.setSlots(resetSlots(storage()));
     this.invalidate();
     this.emit('view');
+  }
+
+  /** the notes' effects tier inputs that do not change (read once) */
+  private fxEnv: { coarse: boolean; deviceMemory?: number; cores?: number; reduced: MediaQueryList | null } | null = null;
+
+  /** the notes' effects tier for the current quality (low tier and reduced motion: fewer or no embers, no shimmer) */
+  private applyNotesTier() {
+    if (!this.fxEnv) {
+      const nav = typeof navigator !== 'undefined' ? (navigator as Navigator & { deviceMemory?: number }) : undefined;
+      const mm = typeof matchMedia !== 'undefined';
+      this.fxEnv = {
+        coarse: mm && matchMedia('(pointer: coarse)').matches,
+        deviceMemory: nav?.deviceMemory,
+        cores: nav?.hardwareConcurrency || undefined,
+        reduced: mm ? matchMedia('(prefers-reduced-motion: reduce)') : null,
+      };
+    }
+    const e = this.fxEnv;
+    const tier = notesTier({ quality: this.view.post.quality, coarse: e.coarse, deviceMemory: e.deviceMemory, cores: e.cores, param: this.params?.get('fx') });
+    this.fallingNotes.setTier(tier, !!e.reduced?.matches);
   }
 
   /** the free camera in or out (out: back to the view it was entered from) */
@@ -736,6 +799,7 @@ export class App {
     this.frame = frame;
     this.view.update(frame);
     // the same t as the picture: a pure function of it, so a paused or exported frame is exact
+    if (this.notesOn) this.applyNotesTier();
     this.fallingNotes.sync(t, this.piece.perf.notes, frame.keys, this.notesOn, this.view.look.glow, this.piece.perf.score);
     this.view.camera.position.copy(cam.position);
     this.view.camera.lookAt(cam.target);

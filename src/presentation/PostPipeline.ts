@@ -91,6 +91,7 @@ uniform sampler2D tColor;
 uniform sampler2D tDepth;
 uniform sampler2D tAO;
 uniform float uAO;
+uniform float uSelfLit;
 uniform vec2 uTexel;
 varying vec2 vUv;
 ${depthFns}
@@ -111,7 +112,12 @@ void main() {
     }
   }
   c /= wsum;
-  if (uAO > 0.0) c *= mix(1.0, texture2D(tAO, vUv).r, uAO);
+  if (uAO > 0.0) {
+    // self-lit pixels (the falling notes write alpha < 1) keep their light: no AO on them
+    float k = uAO;
+    if (uSelfLit > 0.5) k *= clamp(texture2D(tColor, vUv).a, 0.0, 1.0);
+    c *= mix(1.0, texture2D(tAO, vUv).r, k);
+  }
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   c *= min(1.0, 16.0 / max(l, 1e-4));
   gl_FragColor = vec4(c, linearDepth(d));
@@ -494,6 +500,7 @@ const compositeFS = /* glsl */ `
 uniform sampler2D tColor;
 uniform sampler2D tAO;
 uniform float uAO;
+uniform float uSelfLit;
 uniform sampler2D tDepth;
 uniform sampler2D tBlur;
 uniform sampler2D tShafts;
@@ -504,8 +511,14 @@ uniform float uDofOn;
 varying vec2 vUv;
 ${depthFns}
 void main() {
-  vec3 sharp = texture2D(tColor, vUv).rgb;
-  if (uAO > 0.0) sharp *= mix(1.0, texture2D(tAO, vUv).r, uAO);
+  vec4 scene = texture2D(tColor, vUv);
+  vec3 sharp = scene.rgb;
+  if (uAO > 0.0) {
+    // self-lit pixels (the falling notes write alpha < 1) keep their light: no AO on them
+    float k = uAO;
+    if (uSelfLit > 0.5) k *= clamp(scene.a, 0.0, 1.0);
+    sharp *= mix(1.0, texture2D(tAO, vUv).r, k);
+  }
   vec3 outc = sharp;
   if (uDofOn > 0.5) {
     vec4 blur = texture2D(tBlur, vUv);
@@ -652,6 +665,14 @@ export class PostPipeline {
   private aoBlur: FullScreenQuad;
   /** objects the prepass leaves out (points, sprites) */
   prepassHidden: THREE.Object3D[] = [];
+  /**
+   * Self-lit objects (the falling notes): while one is visible, the scene
+   * target's alpha is read as a mask (their materials lower it where they draw
+   * or add light) and the AO is scaled by it, so their own light is never
+   * darkened by the occlusion of what is behind them. With none visible the
+   * mask is off and every pixel is as before.
+   */
+  selfLit: THREE.Object3D[] = [];
   private still = new THREE.Matrix4();
 
   constructor(private renderer: THREE.WebGLRenderer) {
@@ -669,12 +690,13 @@ export class PostPipeline {
     const depthU = () => ({ uNear: { value: 0.05 }, uFar: { value: 50 }, uCocScale: { value: 0 }, uFocus: { value: 1 }, uMaxCoc: { value: 20 } });
     const q = (fs: string, uniforms: Record<string, THREE.IUniform>) =>
       new FullScreenQuad(new THREE.ShaderMaterial({ uniforms, vertexShader: quadVS, fragmentShader: fs, depthTest: false, depthWrite: false }));
-    this.prefilter = q(prefilterFS, { tColor: { value: null }, tDepth: { value: null }, tAO: { value: null }, uAO: { value: 0 }, uTexel: { value: new THREE.Vector2() }, ...depthU() });
+    this.prefilter = q(prefilterFS, { tColor: { value: null }, tDepth: { value: null }, tAO: { value: null }, uAO: { value: 0 }, uSelfLit: { value: 0 }, uTexel: { value: new THREE.Vector2() }, ...depthU() });
     this.bokeh = q(bokehFS, { tHalf: { value: null }, uHalfTexel: { value: new THREE.Vector2() }, uRadScale: { value: 0.9 }, ...depthU() });
     this.composite = q(compositeFS, {
       tColor: { value: null },
       tAO: { value: null },
       uAO: { value: 0 },
+      uSelfLit: { value: 0 },
       tDepth: { value: null },
       tBlur: { value: null },
       tShafts: { value: null },
@@ -889,9 +911,12 @@ export class PostPipeline {
       r.setRenderTarget(this.rtAO);
       this.aoBlur.render(r);
     }
+    let selfLit = 0;
+    for (const o of this.selfLit) if (o.visible) selfLit = 1;
     for (const qd of [this.prefilter, this.composite]) {
       U0(qd).tAO.value = this.rtAO.texture;
       U0(qd).uAO.value = aoOn ? p.ao : 0;
+      U0(qd).uSelfLit.value = selfLit;
     }
     const dofOn = p.dof && this.quality !== 'low';
     const U = (q: FullScreenQuad) => (q.material as THREE.ShaderMaterial).uniforms;

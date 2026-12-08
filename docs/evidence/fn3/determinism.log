@@ -1,0 +1,35 @@
+-- ?demo=nocturne&quality=low&ui=0&hands=robot
+hands drawn: robot
+t=85     state 9ac8d581  pixels e7e5f2e8  OK
+t=0.031  state e3cbdc7b  pixels a682be39  OK
+t=1.012  state d0101ed2  pixels 4596dd81  OK
+t=12.4   state fe366591  pixels 86bc8d02  OK
+t=26.95  state 7997c4c7  pixels 1b70626c  OK
+t=33.3   state d335f76  pixels 99f3eb27  OK
+t=41.17  state 97b4b05c  pixels b18e152c  OK
+t=49.45  state e856a2c5  pixels f6f38a75  OK
+t=51.5   state c473f117  pixels 329ff618  OK
+t=62.06  state 854331cb  pixels ac1055cb  OK
+t=66.3   state 9b67935d  pixels 396ae80d  OK
+t=79.07  state 52a1ab84  pixels f19c2ed1  OK
+5 seeks to t=49.45 from random places: identical
+DETERMINISTIC
+off-path vs main t=12.4  pixels 86bc8d02  expected 86bc8d02  OK
+off-path vs main t=62.06  pixels ac1055cb  expected ac1055cb  OK
+-- ?demo=nocturne&quality=low&ui=0
+hands drawn: human
+t=85     state 9ac8d581  pixels 1578273b  OK
+t=0.031  state e3cbdc7b  pixels 21ed416  OK
+t=1.012  state d0101ed2  pixels 462fc924  OK
+t=12.4   state fe366591  pixels 83a26003  OK
+t=26.95  state 7997c4c7  pixels 60c1b773  OK
+t=33.3   state d335f76  pixels 99f3eb27  OK
+t=41.17  state 97b4b05c  pixels 7d1d1bbe  OK
+t=49.45  state e856a2c5  pixels 77e2e0b5  OK
+t=51.5   state c473f117  pixels d0b1fde2  OK
+t=62.06  state 854331cb  pixels 755bd9e2  OK
+t=66.3   state 9b67935d  pixels 88ad95f9  OK
+t=79.07  state 52a1ab84  pixels 969d6d  OK
+5 seeks to t=49.45 from random places: identical
+DETERMINISTIC
+BOTH PASSES DETERMINISTIC
