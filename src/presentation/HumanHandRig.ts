@@ -826,10 +826,14 @@ export const HUMAN_ENV_INTENSITY = 1.8;
  */
 export const HUMAN_COLOR: Record<'human' | 'human2', readonly [number, number, number]> = {
   human: [0.9, 0.8, 0.8],
-  human2: [1.3, 1.298, 1.188],
+  // Euro: Human 1's effective albedo (its colour × its mean), per channel, over Euro's mean
+  // (linear, UV-covered texels of the 2048² map: 0.6058 0.3082 0.1892): 0.2985 / 0.6058,
+  // 0.1276 / 0.3082, 0.1055 / 0.1892. Below the spec's 0.8–1.6 clamp: Euro's albedo is
+  // about twice old Human 2's, so the multiplier darkens it (for the Designer's review)
+  human2: [0.493, 0.414, 0.558],
 };
 /** the key term's gain per model (both hands of a model) */
-export const HAND_MODEL_GAIN: Record<'human' | 'human2', number> = { human: 1.0, human2: 1.4269 };
+export const HAND_MODEL_GAIN: Record<'human' | 'human2', number> = { human: 1.0, human2: 1.0 };
 /** per visual style: the key's colour (linear) and the fill's strength (fill_p) */
 export const HAND_LIGHT: Record<string, { readonly key: readonly [number, number, number]; readonly fill: number }> = {
   golden: { key: [0.627, 0.9858, 1.0], fill: 1.884 },
