@@ -178,12 +178,7 @@ async function prepare() {
   const W = new Map();
   let scale = 1;
   for (const j of joints) { const [m, s] = rigid(mul(G, bind.get(j))); W.set(j, m); scale = s; }
-  // the thumb re-pose: Thumb_A, B and C turned rigidly about the CMC joint
-  const thumbChain = ['L_Finger_Thumb_A_00', 'L_Finger_Thumb_B_015', 'L_Finger_Thumb_C_016'].map(byName);
-  const cmc = W.get(thumbChain[0]).slice(12, 15);
-  const repose = rotAbout(quatSlerpFromIdentity(REPOSE_Q, REPOSE_FRACTION), cmc);
-  for (const j of thumbChain) W.set(j, mul(repose, W.get(j)));
-  // girth axes (bone origin, unit direction to its children, or from its parent for a leaf), before the forearm's move
+  // girth axes (bone origin, unit direction to its children, or from its parent for a leaf), in the model's own bind, before the thumb re-pose and the forearm's move
   const kids = new Map(joints.map((j) => [j, joints.filter((c) => c.getParentNode?.() === j)]));
   const origin = (j) => W.get(j).slice(12, 15);
   const girthAxes = joints.map((j) => {
@@ -194,6 +189,11 @@ async function prepare() {
     else d = sub(o, origin(j.getParentNode()));
     return { o, a: norm(d) };
   });
+  // the thumb re-pose: Thumb_A, B and C turned rigidly about the CMC joint
+  const thumbChain = ['L_Finger_Thumb_A_00', 'L_Finger_Thumb_B_015', 'L_Finger_Thumb_C_016'].map(byName);
+  const cmc = W.get(thumbChain[0]).slice(12, 15);
+  const repose = rotAbout(quatSlerpFromIdentity(REPOSE_Q, REPOSE_FRACTION), cmc);
+  for (const j of thumbChain) W.set(j, mul(repose, W.get(j)));
   // the forearm's length: the mesh's far end (canonical frame) is brought to the robot's; the bone sits at the elbow end and moves with it
   const stretch = (() => {
     const pos = meshNode.getMesh().listPrimitives()[0].getAttribute('POSITION'), e = [];
@@ -224,6 +224,29 @@ async function prepare() {
       const n = nrm.getElement(i, e);
       nrm.setElement(i, norm([0, 1, 2].map((r) => N[r * 4] * n[0] + N[r * 4 + 1] * n[1] + N[r * 4 + 2] * n[2])));
     }
+  }
+  // slimmer: each vertex's offset from the axis of every bone it is skinned to is scaled by GIRTH (weighted by the skin weights);
+  // normals take the inverse (1/GIRTH across the axis), blended the same way. Done on the model's own bind (axes above), before
+  // the thumb re-pose, which then carries the slimmer skin along and relaxes its web as before
+  {
+    const prim = meshNode.getMesh().listPrimitives()[0];
+    const J = prim.getAttribute('JOINTS_0'), WT = prim.getAttribute('WEIGHTS_0'), pp = prim.getAttribute('POSITION'), nn = prim.getAttribute('NORMAL');
+    let maxMove = 0;
+    for (let i = 0; i < pp.getCount(); i++) {
+      const v = pp.getElement(i, []).slice(), n = nn.getElement(i, []);
+      const jj = J.getElement(i, []), ww = WT.getElement(i, []);
+      const d = [0, 0, 0], nd = [0, 0, 0];
+      for (let k = 0; k < 4; k++) {
+        if (!(ww[k] > 0)) continue;
+        const { o, a } = girthAxes[jj[k]];
+        const r = sub(v, o), t = dot(r, a), perp = [r[0] - t * a[0], r[1] - t * a[1], r[2] - t * a[2]];
+        const nt = dot(n, a);
+        for (let c = 0; c < 3; c++) { d[c] -= (1 - GIRTH) * ww[k] * perp[c]; nd[c] += ww[k] * (n[c] + (1 / GIRTH - 1) * (n[c] - nt * a[c])); }
+      }
+      maxMove = Math.max(maxMove, Math.hypot(...d));
+      pp.setElement(i, [v[0] + d[0], v[1] + d[1], v[2] + d[2]]); nn.setElement(i, norm(nd));
+    }
+    console.log('Euro: girth x' + GIRTH + ' (max skin move ' + (maxMove * 1000).toFixed(1) + ' mm)');
   }
   // the skin follows the re-posed thumb: v' = v + t (P v - v), t the thumb's share, relaxed (harmonic over the mesh) so
   // the web between the thumb and the palm is stretched smoothly instead of folded; normals turn with it (same t)
@@ -318,33 +341,17 @@ async function prepare() {
     }
     console.log('Euro: thumb re-pose ' + (Math.acos(Math.min(1, REPOSE_Q[3])) * 2 * REPOSE_FRACTION * 180 / Math.PI).toFixed(1) + ' deg about the CMC; skin moved on ' + moved + ' vertices (' + partial + ' blended)');
   }
-  // slimmer: each vertex's offset from the axis of every bone it is skinned to is scaled by GIRTH (weighted by the skin weights);
-  // normals take the inverse (1/GIRTH across the axis), blended the same way
-  // longer: z' = stretch.map(z); a normal's z share shrinks by the local density; the wrist bone's share fades over TWIST_SPREAD
+  // longer: z' = stretch.map(z) (a normal's z share shrinks by the local density), and the wrist bone's share of the forearm skin
+  // fades out smoothly over TWIST_SPREAD, so the wrist's twist and bend are spread along the arm
   {
     const prim = meshNode.getMesh().listPrimitives()[0];
     const J = prim.getAttribute('JOINTS_0'), WT = prim.getAttribute('WEIGHTS_0'), pp = prim.getAttribute('POSITION'), nn = prim.getAttribute('NORMAL');
-    const wristI = joints.indexOf(wrist), foreI = joints.indexOf(forearm);
-    const e = [];
-    let maxMove = 0, spreadN = 0;
+    const wristI = joints.indexOf(wrist);
+    let spreadN = 0;
     for (let i = 0; i < pp.getCount(); i++) {
-      const v = pp.getElement(i, e).slice(), n = nn.getElement(i, []);
-      const jj = J.getElement(i, []), ww = WT.getElement(i, []);
-      const d = [0, 0, 0], nd = [0, 0, 0];
-      for (let k = 0; k < 4; k++) {
-        if (!(ww[k] > 0)) continue;
-        const { o, a } = girthAxes[jj[k]];
-        const r = sub(v, o), t = dot(r, a), perp = [r[0] - t * a[0], r[1] - t * a[1], r[2] - t * a[2]];
-        const nt = dot(n, a);
-        for (let c = 0; c < 3; c++) { d[c] -= (1 - GIRTH) * ww[k] * perp[c]; nd[c] += ww[k] * (n[c] + (1 / GIRTH - 1) * (n[c] - nt * a[c])); }
-      }
-      let p = [v[0] + d[0], v[1] + d[1], v[2] + d[2]], nz = norm(nd);
-      maxMove = Math.max(maxMove, Math.hypot(...d));
-      const dens = stretch.density(p[2]);
+      const p = pp.getElement(i, []).slice(), jj = J.getElement(i, []), ww = WT.getElement(i, []);
       const z2 = stretch.map(p[2]);
-      if (z2 !== p[2]) { nz = norm([nz[0], nz[1], nz[2] / dens]); p = [p[0], p[1], z2]; }
-      pp.setElement(i, p); nn.setElement(i, nz);
-      // the wrist's share of the forearm skin, fading out along the arm
+      if (z2 !== p[2]) { const n = nn.getElement(i, []); nn.setElement(i, norm([n[0], n[1], n[2] / stretch.density(p[2])])); p[2] = z2; pp.setElement(i, p); }
       if (p[2] > 0 && ww[0] > 0) {
         const wanted = TWIST_WRIST_SHARE * (1 - smooth(p[2] / TWIST_SPREAD));
         let cur = 0; for (let k = 0; k < 4; k++) if (jj[k] === wristI) cur += ww[k];
@@ -360,7 +367,7 @@ async function prepare() {
         }
       }
     }
-    console.log('Euro: girth x' + GIRTH + ' (max skin move ' + (maxMove * 1000).toFixed(1) + ' mm); forearm end ' + (stretch.zEnd * 1000).toFixed(1) + ' -> ' + (FOREARM_LENGTH * 1000).toFixed(1) + ' mm (x' + stretch.k.toFixed(3) + ' along the arm); wrist share spread on ' + spreadN + ' vertices');
+    console.log('Euro: forearm end ' + (stretch.zEnd * 1000).toFixed(1) + ' -> ' + (FOREARM_LENGTH * 1000).toFixed(1) + ' mm (x' + stretch.k.toFixed(3) + ' along the arm); wrist share spread on ' + spreadN + ' vertices');
   }
   // the virtual meta joints (identity, at the wrist's origin), appended to the skin: JOINTS_0 indices are unchanged
   const added = [];
