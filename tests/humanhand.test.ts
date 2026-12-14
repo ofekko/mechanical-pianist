@@ -30,6 +30,7 @@ async function skeleton(profile: HandModelProfile = HUMAN_1): Promise<THREE.Obje
     return o;
   };
   for (const n of doc.getRoot().listScenes()[0].listChildren()) scene.add(make(n));
+  if (profile.leftSource) mirrorModel(scene); // as makeHumanHands does
   return scene;
 }
 
@@ -146,7 +147,9 @@ describe('human hand rig', { timeout: 120000 }, () => {
       const contact = { ...restPose, fingers: FINGERS.map((_, i) => solveFinger(i, at(i + 2))), thumb: solveThumb(at(1)) } as unknown as HandPose;
       rig.apply(contact);
       const robotTips = [thumbFK(THUMB, contact.thumb)[3], ...FINGERS.map((f, i) => fingerFK(f, contact.fingers[i])[3])];
-      for (let i = 0; i < 5; i++) expect(rig.tipWorld(i, v).distanceTo(new THREE.Vector3(...robotTips[i]))).toBeLessThan(1e-6);
+      // Euro: a few µm left (up to 7.4, the thumb): its bind has a little twist in the finger bones, which the closed-form retarget leaves off-plane
+      const exact = profile === HUMAN_1 ? 1e-6 : 1e-5;
+      for (let i = 0; i < 5; i++) expect(rig.tipWorld(i, v).distanceTo(new THREE.Vector3(...robotTips[i]))).toBeLessThan(exact);
       rig.apply(restPose);
       const rest = [0, 1, 2, 3, 4].map((i) => rig.tipWorld(i, v).distanceTo(new THREE.Vector3(...REST_TIPS[i + 1])) * 1000);
       console.log(`[${tag}] rest-pose tip offsets (thumb..little) ${rest.map((x) => x.toFixed(1)).join(' / ')} mm`);
@@ -202,8 +205,8 @@ describe('human hand rig', { timeout: 120000 }, () => {
         // measured, not tuned to pass: see the log line; the bounds catch a regression
         // phase 2 (retarget onto the robot's tip): under 8 mm (H1) / 9 mm (H2);
         // phase 3 (REACH 0.99 and the knuckle slide, KNUCKLE_SLIDE): measured
-        // H1 nocturne max 3.7 (thumb 0.1, little 3.7), H2 3.3 (thumb 2.5, little 3.3), p95 ≤ 0.1, mean ≤ 0.1
-        const lim = profile === HUMAN_1 ? { mean: 0.3, p95: 0.5, max: 4.5, thumb: 0.5, little: 4.5 } : { mean: 0.3, p95: 0.5, max: 4, thumb: 3, little: 4 };
+        // H1 nocturne max 3.7 (thumb 0.1, little 3.7), p95 ≤ 0.1, mean ≤ 0.1; Human 2 (Euro) max 1.6 (thumb 1.6, little 1.5), p95 0.0, mean 0.0
+        const lim = profile === HUMAN_1 ? { mean: 0.3, p95: 0.5, max: 4.5, thumb: 0.5, little: 4.5 } : { mean: 0.1, p95: 0.5, max: 4, thumb: 3, little: 4 };
         expect(s.mean).toBeLessThan(lim.mean);
         expect(s.p95).toBeLessThan(lim.p95);
         expect(s.max).toBeLessThan(lim.max);

@@ -1,5 +1,5 @@
 // The human hands: two models (public/assets/human_hand*.glb, tools/process-human-hand.mjs;
-// human_hand_2*.glb, tools/process-human-hand-2.mjs; WebP, two tiers), one rig; what differs between
+// human_hand_euro*.glb, tools/process-human-hand-euro.mjs; WebP, two tiers), one rig; what differs between
 // them is a HandModelProfile (HUMAN_1, the default, and HUMAN_2). Described below for the first:
 // the human hand, driven by the same HandPose as the robot (HandRig): the pipeline stays the
 // single source of truth (the retarget below only reads it), with no animation mixer.
@@ -122,6 +122,14 @@ export interface HandModelProfile {
   readonly lateralAxis: THREE.Vector3;
   /** forearm bones (above the wrist), held at bind: they follow the palm rigidly */
   readonly forearm: readonly string[];
+  /**
+   * a forearm bone, the wrist bone's parent, driven by pose.forearm as the robot's
+   * Forearm is (it pivots about the wrist and trails toward the elbow); the wrist
+   * bone is counter-turned so the hand still follows the palm exactly
+   */
+  readonly forearmBone?: string;
+  /** the asset is a left hand: mirrored (mirrorModel) into the right-hand template at load */
+  readonly leftSource?: boolean;
   /** per digit, how much of the calibrated remainder moves the Base (knuckle) bone (KNUCKLE_SHIFT for the first model) */
   readonly knuckleShift: readonly number[];
 }
@@ -143,39 +151,44 @@ export const HUMAN_1: HandModelProfile = {
 };
 
 /**
- * The second model (Rigify DEF bones, the right half kept by
- * tools/process-human-hand-2.mjs, which writes the bones' '.' as '_'): metres, already in the canonical frame
- * (fingers -Z, the back of the hand +Y, the little finger +X), bones along
- * +Y, with a sleeved forearm (two bones above the wrist, held at bind). A
+ * Human 2: HQ's "Euro" hand and forearm (tools/process-human-hand-euro.mjs): a
+ * left hand, mirrored into the right-hand template at load (leftSource), metres,
+ * in the canonical frame (fingers -Z, the back of the hand +Y), bones along +Y.
+ * Its fingers have no metacarpal bones: the tool adds a weightless meta joint per
+ * digit at the wrist's origin; its thumb's A bone is the metacarpal (the Base,
+ * driven as the robot's T_0). The forearm bone is driven by pose.forearm. A
  * bending finger's bones turn about model -X.
  */
 export const HUMAN_2: HandModelProfile = {
   id: 'human2',
-  assets: { high: 'human_hand_2', low: 'human_hand_2_low' },
-  wrist: 'DEF-hand_R_03',
-  thumb: ['DEF-palm_00_R_019', 'DEF-thumb_01_R_020', 'DEF-thumb_02_R_021', 'DEF-thumb_03_R_022'],
+  assets: { high: 'human_hand_euro', low: 'human_hand_euro_low' },
+  wrist: 'L_Wrist_02',
+  thumb: ['L_Meta_Thumb', 'L_Finger_Thumb_A_00', 'L_Finger_Thumb_B_015', 'L_Finger_Thumb_C_016'],
   digits: [
-    ['DEF-palm_01_R_04', 'DEF-index_01_R_05', 'DEF-index_02_R_06', 'DEF-index_03_R_07'],
-    ['DEF-palm_02_R_08', 'DEF-middle_01_R_09', 'DEF-middle_02_R_010', 'DEF-middle_03_R_011'],
-    ['DEF-palm_03_R_012', 'DEF-ring_01_R_013', 'DEF-ring_02_R_00', 'DEF-ring_03_R_014'],
-    ['DEF-palm_04_R_015', 'DEF-pinky_01_R_016', 'DEF-pinky_02_R_017', 'DEF-pinky_03_R_018'],
+    ['L_Meta_Index', 'L_Finger_Index_A_03', 'L_Finger_Index_B_04', 'L_Finger_Index_C_05'],
+    ['L_Meta_Middle', 'L_Finger_Middle_A_06', 'L_Finger_Middle_B_07', 'L_Finger_Middle_C_08'],
+    ['L_Meta_Ring', 'L_Finger_Ring_A_012', 'L_Finger_Ring_B_013', 'L_Finger_Ring_C_014'],
+    ['L_Meta_Pinky', 'L_Finger_Pinky_A_09', 'L_Finger_Pinky_B_010', 'L_Finger_Pinky_C_011'],
   ],
-  // the farthest vertex skinned to each .03 bone, along +Y (thumb 27.6, index
-  // 21.5, middle 23.0, ring 21.2, little 19.4 mm), less the pad's half thickness there
+  // the farthest vertex skinned (mostly) to each C bone, along +Y (thumb 29.4,
+  // index 24.8, middle 27.2, ring 25.1, little 22.1 mm), less the pad's half thickness there
   tipLocal: {
-    'DEF-thumb_03_R_022': [0, 0.0201, 0],
-    'DEF-index_03_R_07': [0, 0.0155, 0],
-    'DEF-middle_03_R_011': [0, 0.0165, 0],
-    'DEF-ring_03_R_014': [0, 0.0152, 0],
-    'DEF-pinky_03_R_018': [0, 0.0136, 0],
+    L_Finger_Thumb_C_016: [0, 0.0219, 0],
+    L_Finger_Index_C_05: [0, 0.0178, 0],
+    L_Finger_Middle_C_08: [0, 0.0202, 0],
+    L_Finger_Ring_C_014: [0, 0.0181, 0],
+    L_Finger_Pinky_C_011: [0, 0.0161, 0],
   },
   baseScale: 1,
   turn: new THREE.Quaternion(),
   boneAxis: Y,
   lateralAxis: new THREE.Vector3(-1, 0, 0),
-  forearm: ['DEF-forearm_R_01', 'DEF-forearm_001_R_02'],
-  // its thumb is short for the robot's reach: the whole remainder goes to the knuckle (see tests/humanhand.test.ts)
-  knuckleShift: [0.75, 1, 1, 1, 1],
+  forearm: [],
+  forearmBone: 'L_Forearm_01',
+  leftSource: true,
+  // the thumb's share of its remainder: 0.65 keeps the nocturne thumb within 1.6 mm of its key and
+  // the Raindrop close-hand clearance at 5.2 mm (0.75: 1.5 mm but 4.0 mm; see tests/humanhand.test.ts)
+  knuckleShift: [0.65, 1, 1, 1, 1],
 };
 
 export const HAND_MODELS = { human: HUMAN_1, human2: HUMAN_2 } as const;
@@ -457,6 +470,8 @@ export class HumanHandRig implements HandView {
   private bones: THREE.Object3D[][] = []; // per chain: Base, Middle, End
   private metas: THREE.Object3D[] = [];
   private materials: THREE.Material[] = [];
+  /** the driven forearm (profile.forearmBone), if any: its bone, the wrist bone, their bind locals, and the bind's alignment to the robot's forearm axis (+Z) */
+  private arm: { f: THREE.Object3D; w: THREE.Object3D; fq0: THREE.Quaternion; fp0: THREE.Vector3; wq0: THREE.Quaternion; wp0: THREE.Vector3; wm: THREE.Vector3; align: THREE.Quaternion } | null = null;
 
   /**
    * @param model a clone of the loaded (right-hand) scene, owned by this rig
@@ -498,6 +513,60 @@ export class HumanHandRig implements HandView {
       this.bones.push(b);
       this.metas.push(this.node[c.meta]);
     }
+    const fb = cal.profile.forearmBone;
+    if (fb) {
+      const f = this.node[fb];
+      const w = this.node[cal.profile.wrist];
+      if (!f || !w || w.parent !== f || f.parent !== model) throw new Error(`human hand model: ${fb} must be the skeleton root and the wrist's parent`);
+      const fq0 = f.quaternion.clone();
+      const fp0 = f.position.clone();
+      const wp0 = w.position.clone();
+      // the bind forearm's axis (wrist → elbow end) in the hand's frame, turned onto the robot forearm's +Z
+      const dir = wp0.clone().negate().normalize().applyQuaternion(fq0).applyQuaternion(this.frame.quaternion);
+      const align = new THREE.Quaternion().setFromUnitVectors(dir, Z);
+      this.arm = { f, w, fq0, fp0, wq0: w.quaternion.clone(), wp0, wm: wp0.clone().applyQuaternion(fq0).add(fp0), align };
+    }
+  }
+
+  /** the forearm bone's axis (wrist → elbow end), world space, unit (null without a driven forearm) */
+  forearmAxis(out: THREE.Vector3) {
+    if (!this.arm) return null;
+    this.arm.f.updateWorldMatrix(true, true);
+    const fw = new THREE.Vector3().setFromMatrixPosition(this.arm.f.matrixWorld);
+    return out.setFromMatrixPosition(this.arm.w.matrixWorld).negate().add(fw).normalize();
+  }
+
+  /** the wrist bone's world position (the forearm's pivot); allocation-free with `out` */
+  wristBoneWorld(out: THREE.Vector3) {
+    const w = this.node[this.cal.profile.wrist];
+    w.updateWorldMatrix(true, false);
+    return out.setFromMatrixPosition(w.matrixWorld);
+  }
+
+  /**
+   * The forearm bone takes pose.forearm (the robot's Forearm: about the wrist,
+   * trailing toward the elbow, with half the hand's roll), its bind axis aligned
+   * to the robot's; it is moved so the wrist joint stays where the palm puts it,
+   * and the wrist bone is counter-turned so the hand keeps the palm's orientation.
+   */
+  private driveForearm(p: HandPose) {
+    const a = this.arm!;
+    if (!p.forearm) {
+      a.f.quaternion.copy(a.fq0);
+      a.f.position.copy(a.fp0);
+      a.w.quaternion.copy(a.wq0);
+      return;
+    }
+    const r = p.forearm;
+    m4.set(r[0], r[1], r[2], 0, r[3], r[4], r[5], 0, r[6], r[7], r[8], 0, 0, 0, 0, 1);
+    qa.setFromRotationMatrix(m4);
+    if (this.hand === 'L') mirrorQ(qa);
+    // world (rig root) rotation: forearm · align · frame · bind; local: (palm · frame)⁻¹ · that
+    qa.multiply(a.align).multiply(this.frame.quaternion).multiply(a.fq0);
+    qb.copy(this.palm.quaternion).multiply(this.frame.quaternion).invert();
+    a.f.quaternion.copy(qb).multiply(qa);
+    a.f.position.copy(a.wp0).applyQuaternion(a.f.quaternion).negate().add(a.wm);
+    a.w.quaternion.copy(a.f.quaternion).invert().multiply(a.fq0).multiply(a.wq0);
   }
 
   /** the model's materials (for the environment map and shadows) */
@@ -559,6 +628,7 @@ export class HumanHandRig implements HandView {
     m4.set(r[0], r[1], r[2], 0, r[3], r[4], r[5], 0, r[6], r[7], r[8], 0, 0, 0, 0, 1);
     this.palm.quaternion.setFromRotationMatrix(m4);
     if (L) mirrorQ(this.palm.quaternion);
+    if (this.arm) this.driveForearm(p);
     const cs = this.cal.chains;
     for (let i = 0; i < 5; i++) {
       const c = cs[i];
@@ -729,6 +799,7 @@ function retarget(base: THREE.Quaternion, thumb: boolean, turn: number, c: Chain
 
 /** both hands from the loaded scene: calibrated once on the right hand, the left a baked mirror */
 export function makeHumanHands(scene: THREE.Object3D, profile: HandModelProfile = HUMAN_1): Record<Hand, HumanHandRig> {
+  if (profile.leftSource) mirrorModel(scene);
   const cal = calibrate(scene, profile);
   return { R: new HumanHandRig(cloneSkinned(scene), 'R', cal), L: new HumanHandRig(cloneSkinned(scene), 'L', cal) };
 }
