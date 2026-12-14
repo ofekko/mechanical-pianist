@@ -27,13 +27,13 @@ async function lowMesh(doc) {
 }
 
 /** prepare(): a fresh processed Document (pruned, deduped, original textures) */
-export async function writeVariants(io, prepare, outDir, base) {
+export async function writeVariants(io, prepare, outDir, base, { quality = 82 } = {}) {
   const report = [];
   const one = async (file, { size, low }) => {
     const doc = await prepare();
     let tris = [triangles(doc), triangles(doc)];
     if (low) tris = await lowMesh(doc);
-    await doc.transform(textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [size, size], quality: 82 }));
+    await doc.transform(textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [size, size], quality }));
     await io.write(outDir + file, doc);
     const kb = statSync(outDir + file).size / 1024;
     report.push({ file, kb: Math.round(kb), triangles: tris[1], of: tris[0] });

@@ -33,7 +33,7 @@ function smf() {
     }, Array.from(smf()));
     await page.waitForTimeout(3000);
     for (const [key, t] of [['A0', 0.75], ['C8', 3.25]]) {
-      for (const cam of ['follow', 'overhead']) {
+      for (const cam of ['macro', 'overhead']) {
         await page.evaluate((cam) => window.app.setCamera(cam), cam);
         await page.evaluate((t) => window.app.renderAt(t), t);
         await page.screenshot({ path: out + '/euro-extreme-' + key + '-' + cam + '-' + tier + '.jpg', type: 'jpeg', quality: 88 });

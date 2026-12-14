@@ -191,4 +191,4 @@ async function prepare() {
   return doc;
 }
 
-await writeVariants(io, prepare, OUT, 'human_hand_euro');
+await writeVariants(io, prepare, OUT, 'human_hand_euro', { quality: Number(process.env.EURO_WEBP_QUALITY ?? 82) });
