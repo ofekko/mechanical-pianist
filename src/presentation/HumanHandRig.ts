@@ -833,7 +833,7 @@ export const HUMAN_COLOR: Record<'human' | 'human2', readonly [number, number, n
   human2: [0.493, 0.414, 0.558],
 };
 /** the key term's gain per model (both hands of a model) */
-export const HAND_MODEL_GAIN: Record<'human' | 'human2', number> = { human: 1.0, human2: 1.0 };
+export const HAND_MODEL_GAIN: Record<'human' | 'human2', number> = { human: 1.0, human2: 1.0 }; // Euro: calibrated (docs/evidence/human-hands-euro/luma-table.md), max |Δ luma| 0.020 vs H1
 /** per visual style: the key's colour (linear) and the fill's strength (fill_p) */
 export const HAND_LIGHT: Record<string, { readonly key: readonly [number, number, number]; readonly fill: number }> = {
   golden: { key: [0.627, 0.9858, 1.0], fill: 1.884 },
