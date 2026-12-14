@@ -1,0 +1,6 @@
+{"kind":"human2","tier":"high","file":"human_hand_euro.glb","kb":1056,"fetchMs":23,"parseMs":79,"totalMs":111}
+{"kind":"human2","tier":"high","file":"human_hand_euro.glb","kb":1056,"fetchMs":9,"parseMs":79,"totalMs":100}
+{"kind":"human2","tier":"high","file":"human_hand_euro.glb","kb":1056,"fetchMs":23,"parseMs":112,"totalMs":150}
+{"kind":"human2","tier":"low","file":"human_hand_euro_low.glb","kb":398,"fetchMs":6,"parseMs":22,"totalMs":37}
+{"kind":"human2","tier":"low","file":"human_hand_euro_low.glb","kb":398,"fetchMs":10,"parseMs":26,"totalMs":44}
+{"kind":"human2","tier":"low","file":"human_hand_euro_low.glb","kb":398,"fetchMs":27,"parseMs":58,"totalMs":103}

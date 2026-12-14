@@ -1,0 +1,3 @@
+[euro] faces whose winding disagrees with their vertex normals: left (asset) 6 / 18685, right (mirrored) 6 / 18685
+[euro] extremes (A0 / C8): forearm axis vs the robot forearm: max 0.000°, mean 0.000°; wrist pivot vs the robot wrist 16.3 mm; wrist x -0.518..0.518 m; wrist twist (forearm→palm, about the forearm) max 3.0°, swing max 17.3°; forearm skin clearance from keys/fallboard/cheek blocks/key slip: min 75.5 mm (L KeySlip t=1.85)
+[euro] nocturne: forearm axis vs the robot forearm: max 0.000°, mean 0.000°; wrist pivot vs the robot wrist 16.3 mm; wrist x -0.371..0.331 m; wrist twist (forearm→palm, about the forearm) max 3.0°, swing max 16.2°; forearm skin clearance from keys/fallboard/cheek blocks/key slip: min 48.8 mm (R keys t=49.55)
