@@ -20,3 +20,14 @@ it1 (shipped): colour = Human 1's effective albedo over Euro's mean, per channel
 All six within ±0.04 (max |Δ| 0.020); R/G moves toward Human 1's on every preset (golden 1.15 → 1.35, H1 1.39).
 Note: the colour multiplier is below the lighting spec's 0.8–1.6 clamp (that clamp was written for Human 1 against the
 dark old Human 2): for the Designer's review. Euro's mask includes its forearm (142974 px vs H1 93525 px).
+
+## Re-measured after the thumb re-pose (measure-it2.log; same method, new assets)
+| preset | H1 luma | Euro luma | Δ | H1 R/G G/B | Euro R/G G/B |
+|---|---|---|---|---|---|
+| golden | 0.339 | 0.350 | +0.011 | 1.39 1.30 | 1.36 1.25 |
+| studio | 0.339 | 0.357 | +0.018 | 1.56 1.30 | 1.49 1.21 |
+| faded | 0.335 | 0.338 | +0.003 | 1.36 1.20 | 1.33 1.19 |
+| moonlight | 0.235 | 0.252 | +0.017 | 1.40 0.95 | 1.36 0.92 |
+| noir | 0.259 | 0.237 | −0.022 | 1.00 1.00 | 1.00 1.00 |
+| noir-cyan | 0.260 | 0.249 | −0.011 | 1.00 1.00 | 1.00 1.00 |
+Max |Δ| 0.022, all within ±0.04. Mask 142981 px (Euro incl. forearm) vs 93525 (H1).
