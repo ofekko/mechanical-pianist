@@ -97,6 +97,30 @@ function quatOf(m) {
 
 export const META = { Thumb: 'L_Meta_Thumb', Index: 'L_Meta_Index', Middle: 'L_Meta_Middle', Ring: 'L_Meta_Ring', Pinky: 'L_Meta_Pinky' };
 let logged = false;
+// The thumb re-pose. The model's bind has the thumb wide-splayed; to lie on the keys its metacarpal (Thumb_A) turns
+// ~48° (median over the nocturne and the études, both hands; the spread about that is 8° median, 22° p90), and the
+// model's skin mixes the wrist / Thumb_A / Index_A over a few mm: in pose the thenar web folded (about 33 vertices per
+// frame with skinned normals > 50° off their faces, max 120). The bake turns Thumb_A and its chain by that mean rotation
+// (quaternion x y z w, canonical left-hand frame, about the CMC joint = Thumb_A's origin; measured by
+// docs/evidence/human-hands-euro/diag/thumb-delta.cjs) and carries the skin along with a smooth, harmonic blend, so the
+// bind itself is a clean, unfolded surface and the rotations from it at run time are small.
+const REPOSE_Q = [-0.0775, 0.3229, 0.241, 0.912];
+const REPOSE_FRACTION = Number(process.env.EURO_REPOSE ?? 1);
+const REPOSE_RING = Number(process.env.EURO_REPOSE_RING ?? 2), REPOSE_SMOOTH = Number(process.env.EURO_REPOSE_SMOOTH ?? 8);
+const REPOSE_WEIGHTS = process.env.EURO_REPOSE_WEIGHTS !== '0';
+const REPOSE_FAR = Number(process.env.EURO_REPOSE_FAR ?? 0.05); // m from the CMC: beyond it the skin does not follow the thumb
+function quatSlerpFromIdentity(q, f) {
+  const w = Math.min(1, Math.max(-1, q[3])), a = Math.acos(w) * 2 * f, s = Math.hypot(q[0], q[1], q[2]) || 1;
+  return [q[0] / s * Math.sin(a / 2), q[1] / s * Math.sin(a / 2), q[2] / s * Math.sin(a / 2), Math.cos(a / 2)];
+}
+/** column-major 4×4: rotation q about the point p */
+function rotAbout(q, p) {
+  const [x, y, z, w] = q;
+  const r = [1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w), 2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w), 2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)];
+  const m = [r[0], r[1], r[2], 0, r[3], r[4], r[5], 0, r[6], r[7], r[8], 0, 0, 0, 0, 1];
+  for (let i = 0; i < 3; i++) m[12 + i] = p[i] - (r[i] * p[0] + r[3 + i] * p[1] + r[6 + i] * p[2]);
+  return m;
+}
 
 async function prepare() {
   const { json, resources } = readGlb(SRC);
@@ -135,6 +159,11 @@ async function prepare() {
   const W = new Map();
   let scale = 1;
   for (const j of joints) { const [m, s] = rigid(mul(G, bind.get(j))); W.set(j, m); scale = s; }
+  // the thumb re-pose: Thumb_A, B and C turned rigidly about the CMC joint
+  const thumbChain = ['L_Finger_Thumb_A_00', 'L_Finger_Thumb_B_015', 'L_Finger_Thumb_C_016'].map(byName);
+  const cmc = W.get(thumbChain[0]).slice(12, 15);
+  const repose = rotAbout(quatSlerpFromIdentity(REPOSE_Q, REPOSE_FRACTION), cmc);
+  for (const j of thumbChain) W.set(j, mul(repose, W.get(j)));
   for (const j of joints) {
     const parent = joints.includes(j.getParentNode?.() ?? null) ? j.getParentNode() : null;
     const local = parent ? mul(inv(W.get(parent)), W.get(j)) : W.get(j);
@@ -151,6 +180,99 @@ async function prepare() {
       const n = nrm.getElement(i, e);
       nrm.setElement(i, norm([0, 1, 2].map((r) => N[r * 4] * n[0] + N[r * 4 + 1] * n[1] + N[r * 4 + 2] * n[2])));
     }
+  }
+  // the skin follows the re-posed thumb: v' = v + t (P v - v), t the thumb's share, relaxed (harmonic over the mesh) so
+  // the web between the thumb and the palm is stretched smoothly instead of folded; normals turn with it (same t)
+  {
+    const prim = meshNode.getMesh().listPrimitives()[0];
+    const J = prim.getAttribute('JOINTS_0'), WT = prim.getAttribute('WEIGHTS_0'), pp = prim.getAttribute('POSITION'), nn = prim.getAttribute('NORMAL');
+    const nv = pp.getCount(), I = prim.getIndices().getArray();
+    const idxOf = (n) => joints.indexOf(byName(n));
+    const thumbIdx = new Set(thumbChain.map((j) => joints.indexOf(j)));
+    const fingerIdx = new Set(joints.map((j, i) => i).filter((i) => /Finger_(Index|Middle|Ring|Pinky)_/.test(joints[i].getName())));
+    const t0 = new Float64Array(nv), fing = new Float64Array(nv);
+    for (let i = 0; i < nv; i++) { const jj = J.getElement(i, []), ww = WT.getElement(i, []); for (let k = 0; k < 4; k++) { if (thumbIdx.has(jj[k])) t0[i] += ww[k]; if (fingerIdx.has(jj[k])) fing[i] += ww[k]; } }
+    const key = (i) => pp.getElement(i, []).map((x) => Math.round(x * 1e5)).join(',');
+    const gid = new Int32Array(nv), keyOf = new Map(), members = [];
+    for (let i = 0; i < nv; i++) { const k = key(i); if (!keyOf.has(k)) { keyOf.set(k, members.length); members.push([]); } gid[i] = keyOf.get(k); members[gid[i]].push(i); }
+    const ng = members.length, nb = Array.from({ length: ng }, () => new Set());
+    for (let q = 0; q < I.length; q += 3) for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) if (a !== b) nb[gid[I[q + a]]].add(gid[I[q + b]]);
+    const tg = new Float64Array(ng), fixed = new Uint8Array(ng);
+    for (let g = 0; g < ng; g++) {
+      const i = members[g][0], p = pp.getElement(i, []);
+      const d = Math.hypot(p[0] - cmc[0], p[1] - cmc[1], p[2] - cmc[2]);
+      const tt = Math.max(...members[g].map((m) => t0[m])), ff = Math.max(...members[g].map((m) => fing[m]));
+      if (tt > 0.999) { tg[g] = 1; fixed[g] = 1; } else if (d > REPOSE_FAR || ff > 0.5) { tg[g] = 0; fixed[g] = 1; } else tg[g] = tt;
+    }
+    for (let it = 0; it < 600; it++) for (let g = 0; g < ng; g++) if (!fixed[g] && nb[g].size) { let s = 0; for (const h of nb[g]) s += tg[h]; tg[g] = s / nb[g].size; }
+    const P = repose, e = [];
+    let moved = 0, partial = 0;
+    for (let i = 0; i < nv; i++) {
+      const tt = tg[gid[i]];
+      if (tt <= 0) continue;
+      moved++; if (tt < 1) partial++;
+      const v = pp.getElement(i, e), pv = pt(P, v);
+      pp.setElement(i, [0, 1, 2].map((c) => v[c] + tt * (pv[c] - v[c])));
+      const n = nn.getElement(i, []);
+      const pn = [0, 1, 2].map((r) => P[r] * n[0] + P[4 + r] * n[1] + P[8 + r] * n[2]);
+      nn.setElement(i, norm([0, 1, 2].map((c) => n[c] + tt * (pn[c] - n[c]))));
+    }
+    // the web's concave side is compressed by the turn: relax the blended band (Taubin smoothing, which does not shrink) and
+    // recompute its normals from the faces, so the surface is unfolded
+    {
+      const band = new Uint8Array(ng);
+      for (let g = 0; g < ng; g++) if (tg[g] > 0 && tg[g] < 1) band[g] = 1;
+      for (let ring = 0; ring < REPOSE_RING; ring++) { const add = []; for (let g = 0; g < ng; g++) if (band[g]) for (const h of nb[g]) if (!band[h] && tg[h] > 0 && tg[h] <= 1) add.push(h); for (const h of add) band[h] = 1; }
+      const cur = Array.from({ length: ng }, (_, g) => pp.getElement(members[g][0], []));
+      const step = (lam) => {
+        const nxt = cur.map((p) => p.slice());
+        for (let g = 0; g < ng; g++) if (band[g] && nb[g].size) {
+          for (let c = 0; c < 3; c++) { let s = 0; for (const h of nb[g]) s += cur[h][c]; nxt[g][c] = cur[g][c] + lam * (s / nb[g].size - cur[g][c]); }
+        }
+        for (let g = 0; g < ng; g++) cur[g] = nxt[g];
+      };
+      for (let it = 0; it < REPOSE_SMOOTH; it++) { step(0.5); step(-0.53); }
+      for (let i = 0; i < nv; i++) if (band[gid[i]]) pp.setElement(i, cur[gid[i]]);
+      // normals of the band: area-weighted welded face normals
+      const fnAcc = Array.from({ length: ng }, () => [0, 0, 0]);
+      const pos2 = (i) => pp.getElement(i, []);
+      for (let q = 0; q < I.length; q += 3) {
+        const a = pos2(I[q]), b = pos2(I[q + 1]), c = pos2(I[q + 2]);
+        const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        const f = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+        for (let r = 0; r < 3; r++) { const acc = fnAcc[gid[I[q + r]]]; acc[0] += f[0]; acc[1] += f[1]; acc[2] += f[2]; }
+      }
+      let renormed = 0;
+      for (let i = 0; i < nv; i++) if (band[gid[i]]) { const a = fnAcc[gid[i]]; if (Math.hypot(...a) > 0) { nn.setElement(i, norm(a)); renormed++; } }
+      console.log('Euro: thumb web relaxed on ' + band.reduce((s, x) => s + x, 0) + ' welded vertices, ' + renormed + ' normals recomputed');
+    }
+    // the skin's weights follow the same blend (the bind is now unfolded; the run-time turns from it are small): a blended
+    // vertex gets the thumb share tg, split over Thumb_A/B/C as it was (all on A when it had none), the rest over the bones
+    // it already had (the wrist when it had none), four influences at most
+    if (REPOSE_WEIGHTS) {
+      const wristI = joints.indexOf(wrist), aI = joints.indexOf(thumbChain[0]);
+      let rew = 0;
+      for (let i = 0; i < nv; i++) {
+        const s = tg[gid[i]];
+        if (!(s > 0 && s < 1)) continue;
+        const jj = J.getElement(i, []), ww = WT.getElement(i, []);
+        const th = new Map(), ot = new Map();
+        let tsum = 0, osum = 0;
+        for (let k = 0; k < 4; k++) if (ww[k] > 0) { if (thumbIdx.has(jj[k])) { th.set(jj[k], (th.get(jj[k]) ?? 0) + ww[k]); tsum += ww[k]; } else { ot.set(jj[k], (ot.get(jj[k]) ?? 0) + ww[k]); osum += ww[k]; } }
+        if (!tsum) th.set(aI, 1), tsum = 1;
+        if (!osum) ot.set(wristI, 1), osum = 1;
+        const nw = new Map();
+        for (const [b, w] of th) nw.set(b, s * w / tsum);
+        for (const [b, w] of ot) nw.set(b, (nw.get(b) ?? 0) + (1 - s) * w / osum);
+        const top = [...nw.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
+        const sum = top.reduce((x, y) => x + y[1], 0);
+        while (top.length < 4) top.push([top[0][0], 0]);
+        J.setElement(i, top.map((x) => x[0])); WT.setElement(i, top.map((x) => x[1] / sum));
+        rew++;
+      }
+      console.log('Euro: thumb-web skin weights re-blended on ' + rew + ' vertices');
+    }
+    console.log('Euro: thumb re-pose ' + (Math.acos(Math.min(1, REPOSE_Q[3])) * 2 * REPOSE_FRACTION * 180 / Math.PI).toFixed(1) + ' deg about the CMC; skin moved on ' + moved + ' vertices (' + partial + ' blended)');
   }
   // the virtual meta joints (identity, at the wrist's origin), appended to the skin: JOINTS_0 indices are unchanged
   const added = [];
