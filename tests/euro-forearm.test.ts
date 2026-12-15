@@ -203,8 +203,8 @@ describe('Human 2 (Euro) forearm', { timeout: 300000 }, () => {
       all.angle = Math.max(all.angle, st.angle);
       all.clear = Math.min(all.clear, st.clear);
     }
-    mkdirSync('docs/evidence/euro-slim-forearm', { recursive: true });
-    writeFileSync('docs/evidence/euro-slim-forearm/forearm.log', LOG.join('\n') + '\n');
+    mkdirSync('docs/evidence/euro-thinner-web', { recursive: true });
+    writeFileSync('docs/evidence/euro-thinner-web/forearm.log', LOG.join('\n') + '\n');
     expect(all.angle).toBeLessThan(0.01);
     expect(all.clear).toBeGreaterThan(0.003);
   });
