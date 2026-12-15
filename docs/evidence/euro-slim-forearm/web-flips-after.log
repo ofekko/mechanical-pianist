@@ -1,0 +1,6 @@
+nocturne frames 80 | web-band verts 541 | flipped in web per frame: mean 8.2 max 44 | distinct web verts ever flipped 59 | flipped total per frame: mean 89.5 max 122
+  hand L: web flipped mean 8.1 max 25 | total mean 88.2
+  hand R: web flipped mean 8.3 max 44 | total mean 90.7
+etudes frames 46 | web-band verts 541 | flipped in web per frame: mean 9.3 max 71 | distinct web verts ever flipped 79 | flipped total per frame: mean 88.1 max 188
+  hand L: web flipped mean 10.8 max 71 | total mean 88.8
+  hand R: web flipped mean 7.7 max 25 | total mean 87.4

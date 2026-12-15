@@ -170,14 +170,15 @@ export const HUMAN_2: HandModelProfile = {
     ['L_Meta_Ring', 'L_Finger_Ring_A_012', 'L_Finger_Ring_B_013', 'L_Finger_Ring_C_014'],
     ['L_Meta_Pinky', 'L_Finger_Pinky_A_09', 'L_Finger_Pinky_B_010', 'L_Finger_Pinky_C_011'],
   ],
-  // the farthest vertex skinned (mostly) to each C bone, along +Y (thumb 29.4,
+  // the farthest vertex skinned (mostly) to each C bone, along +Y (thumb 29.3,
   // index 24.8, middle 27.2, ring 25.1, little 22.1 mm), less the pad's half thickness there
+  // (7.0 / 7.0 / 7.0 / 6.0 / 7.5 mm before the bake's girth x0.9: 6.3 / 6.3 / 6.3 / 5.4 / 6.75 mm now)
   tipLocal: {
-    L_Finger_Thumb_C_016: [0, 0.0219, 0],
-    L_Finger_Index_C_05: [0, 0.0178, 0],
-    L_Finger_Middle_C_08: [0, 0.0202, 0],
-    L_Finger_Ring_C_014: [0, 0.0181, 0],
-    L_Finger_Pinky_C_011: [0, 0.0161, 0],
+    L_Finger_Thumb_C_016: [0, 0.0225, 0],
+    L_Finger_Index_C_05: [0, 0.0185, 0],
+    L_Finger_Middle_C_08: [0, 0.0209, 0],
+    L_Finger_Ring_C_014: [0, 0.0188, 0],
+    L_Finger_Pinky_C_011: [0, 0.0167, 0],
   },
   baseScale: 1,
   turn: new THREE.Quaternion(),
