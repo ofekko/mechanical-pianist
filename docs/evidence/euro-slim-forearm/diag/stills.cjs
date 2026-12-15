@@ -26,13 +26,14 @@ const SHOTS = shotsArg ? JSON.parse(shotsArg) : [
         const dir = [f[2], f[5], f[8]]; if (h === 'L') dir[0] = -dir[0];
         return { w, dir };
       }, [t, kind]);
-      const T = [info.w[0] + info.dir[0] * 0.17, info.w[1] + info.dir[1] * 0.17, info.w[2] + info.dir[2] * 0.17];
+      const TD = Number(process.env.TD || 0.17);
+      const T = [info.w[0] + info.dir[0] * TD, info.w[1] + info.dir[1] * TD, info.w[2] + info.dir[2] * TD];
       const P = [T[0] + (process.env.CX ? Number(process.env.CX) : 0.12), T[1] + (process.env.CY ? Number(process.env.CY) : 0.2), T[2] + (process.env.CZ ? Number(process.env.CZ) : 0.22)];
-      await page.evaluate(([P, T]) => {
+      await page.evaluate(([P, T, FL]) => {
         const THREE_V = (a) => ({ x: a[0], y: a[1], z: a[2] });
         const mk = (a) => Object.assign(Object.create(Object.getPrototypeOf(window.app.freeCam.state().position)), THREE_V(a));
-        window.app.freeCam.enter({ position: mk(P), target: mk(T), focalLength: 40, fstop: 8, focus: Math.hypot(P[0] - T[0], P[1] - T[1], P[2] - T[2]), roll: 0 });
-      }, [P, T]);
+        window.app.freeCam.enter({ position: mk(P), target: mk(T), focalLength: FL, fstop: 16, focus: Math.hypot(P[0] - T[0], P[1] - T[1], P[2] - T[2]), roll: 0 });
+      }, [P, T, Number(process.env.FL || 40)]);
       console.log(name, 'wrist', info.w.map((x) => x.toFixed(3)), 'dir', info.dir.map((x) => x.toFixed(3)));
     }
     await page.evaluate((t) => window.app.renderAt(t), t);
