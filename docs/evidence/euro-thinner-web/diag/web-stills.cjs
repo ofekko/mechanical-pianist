@@ -31,7 +31,7 @@ const [ta, tb] = (process.env.TARGET || 'Thumb_B|Index_A').split('|');
       window.app.freeCam.enter({ position: mk(P), target: mk(T), focalLength: FL, fstop: 16, focus: Math.hypot(P[0] - T[0], P[1] - T[1], P[2] - T[2]), roll: 0 });
     }, [P, T, FL]);
     await page.evaluate((t) => window.app.renderAt(t), t);
-    await page.screenshot({ path: out + '/' + prefix + '-' + demo + '-' + side + '-t' + t + '.jpg', type: 'jpeg', quality: 90 });
+    await page.screenshot({ path: out + '/' + prefix + '-' + demo + '-' + side + '-t' + t + '.jpg', type: 'jpeg', quality: 90, timeout: 180000 });
     console.log('wrote', prefix, demo, side, t, 'target', T.map((x) => x.toFixed(3)).join(','));
   }
   await browser.close();

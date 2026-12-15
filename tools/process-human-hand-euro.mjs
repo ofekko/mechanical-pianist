@@ -105,7 +105,11 @@ let logged = false;
 // docs/evidence/human-hands-euro/diag/thumb-delta.cjs) and carries the skin along with a smooth, harmonic blend, so the
 // bind itself is a clean, unfolded surface and the rotations from it at run time are small.
 const REPOSE_Q = [-0.0775, 0.3229, 0.241, 0.912];
-const REPOSE_FRACTION = Number(process.env.EURO_REPOSE ?? 1);
+// REPOSE_FRACTION (HQ, after PR #12): the full 48.4° turn left the thumb's widest extensions (études, right hand, t = 25.5 s)
+// 54° from the bind, where the web's half-Thumb_A / half-wrist vertices collapse (linear blend skinning) into a notch; those
+// poses are nearer the model's own splayed bind. Three quarters of the turn (36.3°) splits the run-time turns between the
+// adducted and the extended thumb (44° there) and softens the web (docs/evidence/euro-thinner-web/).
+const REPOSE_FRACTION = Number(process.env.EURO_REPOSE ?? 0.75);
 const REPOSE_RING = Number(process.env.EURO_REPOSE_RING ?? 2), REPOSE_SMOOTH = Number(process.env.EURO_REPOSE_SMOOTH ?? 8);
 const REPOSE_WEIGHTS = process.env.EURO_REPOSE_WEIGHTS !== '0';
 const REPOSE_FAR = Number(process.env.EURO_REPOSE_FAR ?? 0.05); // m from the CMC: beyond it the skin does not follow the thumb
@@ -114,8 +118,8 @@ const REPOSE_FAR = Number(process.env.EURO_REPOSE_FAR ?? 0.05); // m from the CM
 // weight vectors (all bones), on the welded web vertices within WEB_RADIUS of the CMC that mix the thumb with other bones
 // (and WEB_RING rings around them; the rest of the mesh is the fixed boundary), spread that transition over the web;
 // four influences at most, renormalised, the same on every copy of a welded vertex.
-const WEB_SMOOTH = Number(process.env.EURO_WEB_SMOOTH ?? 0), WEB_RADIUS = Number(process.env.EURO_WEB_RADIUS ?? 0.045);
-const WEB_RING = Number(process.env.EURO_WEB_RING ?? 2), WEB_ALPHA = Number(process.env.EURO_WEB_ALPHA ?? 0.5);
+const WEB_SMOOTH = Number(process.env.EURO_WEB_SMOOTH ?? 20), WEB_RADIUS = Number(process.env.EURO_WEB_RADIUS ?? 0.045);
+const WEB_RING = Number(process.env.EURO_WEB_RING ?? 2), WEB_ALPHA = Number(process.env.EURO_WEB_ALPHA ?? 0.5), WEB_FMAX = Number(process.env.EURO_WEB_FMAX ?? 0.05); // vertices with more finger weight than this (the index knuckle) are left as they are
 // WEB_FINGER: the web's share on the index (and any other finger's) first phalanx is kept within WEB_FINGER[0] m of that
 // finger's knuckle and handed to the wrist beyond WEB_FINGER[1] m (smoothstep between), so curling the index no longer pulls
 // the middle of the web while the thumb pulls it the other way. Off when unset.
@@ -357,9 +361,9 @@ async function prepare() {
       for (let g = 0; g < ng; g++) {
         const q = pp.getElement(members[g][0], []), d = Math.hypot(q[0] - cmc[0], q[1] - cmc[1], q[2] - cmc[2]);
         const ff = [...fingerIdx].reduce((x, b) => x + gw[g][b], 0);
-        if (d <= WEB_RADIUS && gthumb[g] > 0.001 && gthumb[g] < 0.999 && ff <= 0.5) web[g] = 1;
+        if (d <= WEB_RADIUS && gthumb[g] > 0.001 && gthumb[g] < 0.999 && ff <= WEB_FMAX) web[g] = 1;
       }
-      for (let ring = 0; ring < WEB_RING; ring++) { const add = []; for (let g = 0; g < ng; g++) if (web[g]) for (const h of nb[g]) if (!web[h] && gthumb[h] < 0.999) add.push(h); for (const h of add) web[h] = 1; }
+      for (let ring = 0; ring < WEB_RING; ring++) { const add = []; for (let g = 0; g < ng; g++) if (web[g]) for (const h of nb[g]) if (!web[h] && gthumb[h] < 0.999 && [...fingerIdx].reduce((x, bb) => x + gw[h][bb], 0) <= WEB_FMAX) add.push(h); for (const h of add) web[h] = 1; }
       if (WEB_FINGER) {
         const wristI = joints.indexOf(wrist), knuckle = new Map([...fingerIdx].map((b) => [b, W.get(joints[b]).slice(12, 15)]));
         for (let g = 0; g < ng; g++) if (web[g]) {
