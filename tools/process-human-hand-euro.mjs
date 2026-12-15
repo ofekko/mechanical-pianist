@@ -109,6 +109,13 @@ const REPOSE_FRACTION = Number(process.env.EURO_REPOSE ?? 1);
 const REPOSE_RING = Number(process.env.EURO_REPOSE_RING ?? 2), REPOSE_SMOOTH = Number(process.env.EURO_REPOSE_SMOOTH ?? 8);
 const REPOSE_WEIGHTS = process.env.EURO_REPOSE_WEIGHTS !== '0';
 const REPOSE_FAR = Number(process.env.EURO_REPOSE_FAR ?? 0.05); // m from the CMC: beyond it the skin does not follow the thumb
+// The thumb-index web (HQ, after PR #12): at the thumb's full extension the web pinched into a point at the thumb's base.
+// Its weights went from the wrist / Index_A to Thumb_A over a few mm. WEB_SMOOTH passes of Laplacian smoothing of the full
+// weight vectors (all bones), on the welded web vertices within WEB_RADIUS of the CMC that mix the thumb with other bones
+// (and WEB_RING rings around them; the rest of the mesh is the fixed boundary), spread that transition over the web;
+// four influences at most, renormalised, the same on every copy of a welded vertex.
+const WEB_SMOOTH = Number(process.env.EURO_WEB_SMOOTH ?? 0), WEB_RADIUS = Number(process.env.EURO_WEB_RADIUS ?? 0.045);
+const WEB_RING = Number(process.env.EURO_WEB_RING ?? 2), WEB_ALPHA = Number(process.env.EURO_WEB_ALPHA ?? 0.5);
 // Slimmer, longer (HQ's design notes after PR #11). GIRTH: the skin's offset from each bone's axis is scaled by it, weighted
 // by the skin weights (fingers, palm and forearm alike), so the hand reads ~10% slimmer while the bones, the bone lengths and
 // the knuckle / tip geometry the rig is calibrated to stay put. FOREARM_LENGTH: the robot's forearm ends 0.34 m from its
@@ -117,7 +124,7 @@ const REPOSE_FAR = Number(process.env.EURO_REPOSE_FAR ?? 0.05); // m from the CM
 // untouched and the UV (the forearm panel ends at v = 0.99, no room to extend) stretches evenly (~1.6x along the arm).
 // TWIST_SPREAD: the forearm skin is weighted 100% to the forearm bone from 2 cm above the wrist, so the wrist's twist and bend
 // were taken up in ~4 cm; the wrist bone's share now fades out smoothly over this length (m).
-const GIRTH = Number(process.env.EURO_GIRTH ?? 0.9);
+const GIRTH = Number(process.env.EURO_GIRTH ?? 0.95);
 const FOREARM_LENGTH = Number(process.env.EURO_FOREARM ?? 0.34);
 const STRETCH_FROM = Number(process.env.EURO_STRETCH_FROM ?? 0.05), STRETCH_RAMP = Number(process.env.EURO_STRETCH_RAMP ?? 0.05);
 const TWIST_SPREAD = Number(process.env.EURO_TWIST_SPREAD ?? 0.15), TWIST_WRIST_SHARE = Number(process.env.EURO_TWIST_SHARE ?? 0.45);
@@ -338,6 +345,31 @@ async function prepare() {
         rew++;
       }
       console.log('Euro: thumb-web skin weights re-blended on ' + rew + ' vertices');
+    }
+    if (WEB_SMOOTH > 0) {
+      const nj = joints.length, gw = Array.from({ length: ng }, () => new Float64Array(nj)), gthumb = new Float64Array(ng);
+      for (let g = 0; g < ng; g++) { for (const i of members[g]) { const jj = J.getElement(i, []), ww = WT.getElement(i, []); for (let k = 0; k < 4; k++) gw[g][jj[k]] += ww[k] / members[g].length; } for (const b of thumbIdx) gthumb[g] += gw[g][b]; }
+      const web = new Uint8Array(ng);
+      for (let g = 0; g < ng; g++) {
+        const q = pp.getElement(members[g][0], []), d = Math.hypot(q[0] - cmc[0], q[1] - cmc[1], q[2] - cmc[2]);
+        const ff = [...fingerIdx].reduce((x, b) => x + gw[g][b], 0);
+        if (d <= WEB_RADIUS && gthumb[g] > 0.001 && gthumb[g] < 0.999 && ff <= 0.5) web[g] = 1;
+      }
+      for (let ring = 0; ring < WEB_RING; ring++) { const add = []; for (let g = 0; g < ng; g++) if (web[g]) for (const h of nb[g]) if (!web[h] && gthumb[h] < 0.999) add.push(h); for (const h of add) web[h] = 1; }
+      for (let it = 0; it < WEB_SMOOTH; it++) {
+        const nxt = gw.map((w) => w.slice());
+        for (let g = 0; g < ng; g++) if (web[g] && nb[g].size) for (let b = 0; b < nj; b++) { let sum = 0; for (const h of nb[g]) sum += gw[h][b]; nxt[g][b] = (1 - WEB_ALPHA) * gw[g][b] + WEB_ALPHA * sum / nb[g].size; }
+        for (let g = 0; g < ng; g++) gw[g] = nxt[g];
+      }
+      let sm = 0;
+      for (let g = 0; g < ng; g++) if (web[g]) {
+        const top = [...gw[g].entries()].filter((x) => x[1] > 1e-4).sort((a, b) => b[1] - a[1]).slice(0, 4);
+        const sum = top.reduce((x, y) => x + y[1], 0);
+        while (top.length < 4) top.push([top[0][0], 0]);
+        for (const i of members[g]) { J.setElement(i, top.map((x) => x[0])); WT.setElement(i, top.map((x) => x[1] / sum)); }
+        sm++;
+      }
+      console.log('Euro: thumb-web weights smoothed (' + WEB_SMOOTH + ' passes) on ' + sm + ' welded vertices');
     }
     console.log('Euro: thumb re-pose ' + (Math.acos(Math.min(1, REPOSE_Q[3])) * 2 * REPOSE_FRACTION * 180 / Math.PI).toFixed(1) + ' deg about the CMC; skin moved on ' + moved + ' vertices (' + partial + ' blended)');
   }
